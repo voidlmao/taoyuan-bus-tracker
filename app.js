@@ -1,4 +1,4 @@
-import {sources, defaults, names, normalize, textName, loadCatalog, loadStops, loadLive, point, timeLabel, etaLabel, loadTraffic} from './data.js';
+import {sources, defaults, names, normalize, textName, loadCatalog, loadStops, loadLive, point, timeLabel, etaLabel, loadTraffic} from './data.js?v=2';
 
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
