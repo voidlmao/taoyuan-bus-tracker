@@ -30,7 +30,7 @@ let locationVersion = 0;
 let location = null;
 let locationNote = '等待定位授權…';
 let refreshTimer;
-const trackingInterval = 90_000;
+const vehicleInterval = 30_000;
 let detailVersion = 0;
 let lastLive = null;
 let trafficRows = [];
@@ -76,7 +76,7 @@ function renderList() {
     const label = make('span');
     label.append(make('span', route.title, 'route-name'), make('span', route.operator || names[route.type], 'route-provider'));
     link.append(make('span', route.code, 'route-code ' + route.type), label);
-    link.onclick = () => select(route, true);
+    link.onclick = () => select(route, {scroll: true});
     const save = make('button', '', 'star');
     star(save, route);
     save.onclick = () => {
@@ -112,6 +112,7 @@ function setPage(value) {
     if (page === 'favorites' && favorites.length && !favorites.some(route => route.key === selected.key)) select(favorites[0]);
     else renderList();
   }
+  syncVehicleRefresh();
   syncTracking();
 }
 
@@ -232,21 +233,28 @@ function renderVehicles(reframe = false) {
   return active.length;
 }
 
-function trackingVisible() {
-  return followEnabled && page !== 'traffic' && !document.hidden;
+function vehiclePageVisible() {
+  return page !== 'traffic' && !document.hidden;
 }
 
-function scheduleVehicleRefresh() {
+function trackingVisible() {
+  return followEnabled && vehiclePageVisible();
+}
+
+function liveRateLimited(fixes) {
+  const status = fixes.reason?.status;
+  return status === 429 || status === 403;
+}
+
+function syncVehicleRefresh() {
   clearTimeout(refreshTimer);
-  const errorStatus = lastLive?.fixes.reason?.status;
-  if (trackingVisible() && location && errorStatus !== 429 && errorStatus !== 403) {
-    refreshTimer = setTimeout(() => refreshLive(true), trackingInterval);
-  }
+  if (!vehiclePageVisible() || !lastLive || $('#live').disabled || liveRateLimited(lastLive.fixes)) return;
+  const nextDelay = Math.max(0, vehicleInterval - (Date.now() - lastLive.requestStartedAt));
+  refreshTimer = setTimeout(() => refreshLive(true), nextDelay);
 }
 
 function syncTracking() {
   if (!trackingVisible()) {
-    clearTimeout(refreshTimer);
     if (locationWatch !== null) {
       ++locationVersion;
       navigator.geolocation.clearWatch(locationWatch);
@@ -269,21 +277,17 @@ function syncTracking() {
     const firstFix = !location;
     location = [coords.latitude, coords.longitude];
     updateLiveNote(renderVehicles());
-    if (!firstFix || $('#live').disabled) return;
-    if (!lastLive) refreshLive();
-    else if (lastLive.fixes.status === 'fulfilled' && Date.now() - lastLive.checkedAt >= trackingInterval) refreshLive(true);
-    else scheduleVehicleRefresh();
+    if (firstFix && !lastLive) refreshLive();
   }, error => {
     if (!trackingVisible() || version !== locationVersion) return;
     location = null;
-    clearTimeout(refreshTimer);
     locationNote = error.code === 1 ? '請在瀏覽器的網站設定中允許定位。' : '暫時無法取得定位。';
     renderVehicles();
   }, {enableHighAccuracy: true, timeout: 12_000, maximumAge: 15_000});
   renderVehicles();
 }
 
-function select(route, scroll = false) {
+function select(route, {scroll = false, autoUpdate = true} = {}) {
   clearTimeout(refreshTimer);
   selected = route;
   direction = 0;
@@ -294,10 +298,10 @@ function select(route, scroll = false) {
   estimates = [];
   estimateTime = 0;
   $('#live').disabled = false;
-  $('#live-note').textContent = '點選更新，以查詢這條路線的即時車輛與到站時間。';
+  $('#live-note').textContent = '點選路線即可查詢，車輛位置每 30 秒更新。';
   renderList();
   renderDetail(true);
-  if (trackingVisible() && location) refreshLive();
+  if (autoUpdate && vehiclePageVisible()) refreshLive();
   if (scroll && matchMedia('(max-width: 735px)').matches) $('.detail').scrollIntoView({block: 'start'});
 }
 
@@ -305,14 +309,15 @@ async function refreshLive(vehiclesOnly = false) {
   const route = selected;
   const version = detailVersion;
   const control = $('#live');
-  if (control.disabled || (vehiclesOnly && (!trackingVisible() || !location))) return;
+  if (control.disabled || (vehiclesOnly && !vehiclePageVisible())) return;
+  const requestStartedAt = Date.now();
   clearTimeout(refreshTimer);
   control.disabled = true;
   $('#live-note').textContent = '向 TDX 查詢中…';
   if (vehiclesOnly) {
     const [fixes] = await Promise.allSettled([loadVehicles(route)]);
     if (version !== detailVersion) return;
-    applyVehicleResult(fixes, (lastLive?.detailFailures ?? 0), false);
+    applyVehicleResult(fixes, lastLive?.detailFailures ?? 0, false, requestStartedAt);
   } else {
     const [[stops], [fixes, eta]] = await Promise.all([
       Promise.allSettled([loadStops(route)]),
@@ -323,15 +328,15 @@ async function refreshLive(vehiclesOnly = false) {
     estimates = eta.status === 'fulfilled' ? eta.value : [];
     if (estimates.length) estimateTime = Date.now();
     const detailFailures = Number(stops.status === 'rejected') + Number(eta.status === 'rejected');
-    applyVehicleResult(fixes, detailFailures, true);
+    applyVehicleResult(fixes, detailFailures, true, requestStartedAt);
   }
   control.disabled = false;
-  scheduleVehicleRefresh();
+  syncVehicleRefresh();
 }
 
-function applyVehicleResult(fixes, detailFailures, fullRefresh) {
+function applyVehicleResult(fixes, detailFailures, fullRefresh, requestStartedAt) {
   vehicles = fixes.status === 'fulfilled' ? fixes.value : vehicles.filter(fresh);
-  lastLive = {fixes, detailFailures, failed: detailFailures + Number(fixes.status === 'rejected'), time: timeLabel(new Date()), checkedAt: Date.now()};
+  lastLive = {fixes, detailFailures, failed: detailFailures + Number(fixes.status === 'rejected'), time: timeLabel(new Date()), requestStartedAt};
   if (!fullRefresh && estimateTime && Date.now() - estimateTime > 3 * 60_000) {
     estimates = [];
     estimateTime = 0;
@@ -343,7 +348,9 @@ function applyVehicleResult(fixes, detailFailures, fullRefresh) {
 function updateLiveNote(active) {
   if (!lastLive) return;
   const {fixes, failed, time} = lastLive;
-  if (failed === 3) {
+  if (liveRateLimited(fixes)) {
+    $('#live-note').textContent = 'TDX 暫時限制查詢，自動更新已暫停。可稍後手動更新，或使用下方官方查詢。';
+  } else if (failed === 3) {
     $('#live-note').textContent = '目前無法連線至 TDX 或訪客額度已用完，請使用下方官方查詢。';
   } else {
     const info = fixes.status === 'fulfilled' ? (active ? '本方向有 ' + active + ' 輛車回報' : '本方向暫無近 5 分鐘 GPS 回報') : '車輛位置暫時無法取得';
@@ -430,7 +437,10 @@ $('#follow').onclick = () => {
   followEnabled = !followEnabled;
   syncTracking();
 };
-document.addEventListener('visibilitychange', syncTracking);
+document.addEventListener('visibilitychange', () => {
+  syncVehicleRefresh();
+  syncTracking();
+});
 $('#fit').onclick = () => {
   followEnabled = false;
   syncTracking();
@@ -439,7 +449,7 @@ $('#fit').onclick = () => {
 $('#traffic-refresh').onclick = refreshTraffic;
 $('#traffic-search').oninput = renderTraffic;
 $('#official-traffic').href = sources.traffic;
-select(selected);
+select(selected, {autoUpdate: false});
 syncTracking();
 window.addEventListener('load', () => {
   if (window.L) {
