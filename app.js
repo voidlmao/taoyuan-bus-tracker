@@ -1,3 +1,4 @@
+import {citySnapshot} from './city-routes.js?v=1';
 import {sources, defaults, names, normalize, textName, loadCatalog, loadStops, loadLive, loadVehicles, point, timeLabel, etaLabel, loadTraffic} from './data.js?v=3';
 
 const $ = selector => document.querySelector(selector);
@@ -65,7 +66,14 @@ function catalogRoutes() {
   const routes = new Map(defaults.map(route => [route.key, route]));
   for (const type of catalogTypes) {
     const entry = catalogCache[type];
-    entry?.routes.forEach(route => routes.set(route.key, route));
+    if (entry) {
+      entry.routes.forEach(route => routes.set(route.key, route));
+    } else if (type === 'city') {
+      for (const [code, from, to, operator] of citySnapshot) {
+        const key = 'city:' + code;
+        if (!routes.has(key)) routes.set(key, {key, type, code, from, to, operator, title: from === to ? from + '（循環）' : from + '－' + to});
+      }
+    }
   }
   return [...routes.values()];
 }
@@ -76,8 +84,8 @@ function catalogStatus(type) {
   const saved = types.filter(item => catalogCache[item]);
   if (loadingCatalog) return '正在載入路線 · ';
   if (catalogFailures.size === 0) return '';
-  if (saved.length === 0) return '常用路線 · 目錄暫時無法更新 · ';
-  if (saved.length < types.length) return '部分路線暫時無法更新 · ';
+  if (saved.length === 0 && type === 'coach') return '常用客運 · 目錄暫時無法更新 · ';
+  if (saved.length < types.length) return type === 'city' ? '市區備用目錄 · ' : '含備用路線 · 部分目錄暫時無法更新 · ';
   return types.some(item => catalogFailures.has(item)) ? '顯示上次儲存的目錄 · ' : '';
 }
 
