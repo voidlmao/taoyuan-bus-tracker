@@ -14,7 +14,15 @@ const readFavorites = () => {
 };
 
 let favorites = readFavorites();
-let catalog = [...defaults];
+const catalogStorageKey = 'taoyuan-catalog-v1';
+const catalogMaxAge = 24 * 60 * 60_000;
+const routeBatchSize = 180;
+const catalogTypes = Object.keys(names);
+const catalogCache = readCatalogCache();
+const catalogFailures = new Set();
+let loadingCatalog = false;
+let displayedRouteLimit = routeBatchSize;
+let catalog = catalogRoutes();
 let page = 'routes';
 let filter = 'all';
 let selected = catalog[0];
@@ -35,8 +43,43 @@ let detailVersion = 0;
 let lastLive = null;
 let trafficRows = [];
 let trafficLoaded = false;
-let catalogReady = new Set();
+
 const taoyuanCenter = [24.99, 121.275];
+
+function readCatalogCache() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(catalogStorageKey) || '{}');
+    return Object.fromEntries(catalogTypes.flatMap(type => {
+      const entry = saved?.[type];
+      const routes = Array.isArray(entry?.routes) && entry.routes.filter(route =>
+        route?.type === type && typeof route.key === 'string' && typeof route.code === 'string' && typeof route.title === 'string'
+      );
+      return routes?.length && Number.isFinite(entry.updated) ? [[type, {routes, updated: entry.updated}]] : [];
+    }));
+  } catch {
+    return {};
+  }
+}
+
+function catalogRoutes() {
+  const routes = new Map(defaults.map(route => [route.key, route]));
+  for (const type of catalogTypes) {
+    const entry = catalogCache[type];
+    entry?.routes.forEach(route => routes.set(route.key, route));
+  }
+  return [...routes.values()];
+}
+
+function catalogStatus(type) {
+  if (page === 'favorites') return '';
+  const types = type === 'all' ? catalogTypes : [type];
+  const saved = types.filter(item => catalogCache[item]);
+  if (loadingCatalog) return '正在載入路線 · ';
+  if (catalogFailures.size === 0) return '';
+  if (saved.length === 0) return '常用路線 · 目錄暫時無法更新 · ';
+  if (saved.length < types.length) return '部分路線暫時無法更新 · ';
+  return types.some(item => catalogFailures.has(item)) ? '顯示上次儲存的目錄 · ' : '';
+}
 
 function star(button, route) {
   const saved = favorites.some(item => item.key === route.key);
@@ -58,15 +101,18 @@ function renderList() {
   const shown = routes.filter(route => (
     (filter === 'all' || route.type === filter) && normalize([route.code, route.title, route.operator].join(' ')).includes(query)
   ));
-  const status = page === 'favorites' || catalogReady.size === 2 ? '' : catalogReady.size ? '部分已更新 · ' : '常用路線 · ';
-  $('#catalog-label').textContent = status + shown.length + ' 條路線';
-  const displayLimit = 180;
-  if (shown.length > displayLimit) $('#catalog-label').textContent += ' · 顯示前 ' + displayLimit + ' 條';
+  $('#catalog-label').textContent = catalogStatus(filter) + shown.length + ' 條路線';
+  if (shown.length > displayedRouteLimit) $('#catalog-label').textContent += ' · 顯示前 ' + displayedRouteLimit + ' 條';
+  const retry = $('#load-catalog');
+  retry.hidden = page === 'favorites' || !catalogFailures.size || loadingCatalog;
+  $('#more-routes-panel').hidden = shown.length <= displayedRouteLimit;
   $('#route-list').replaceChildren();
   if (!shown.length) {
-    $('#route-list').append(make('li', page === 'favorites' && !favorites.length ? '點選路線旁的星號，就能在這裡找到它。' : '找不到符合的路線。', 'empty'));
+    const message = page === 'favorites' && !favorites.length ? '點選路線旁的星號，就能在這裡找到它。'
+      : loadingCatalog ? '正在載入，查詢結果會自動更新。' : '找不到符合的路線。';
+    $('#route-list').append(make('li', message, 'empty'));
   }
-  for (const route of shown.slice(0, displayLimit)) {
+  for (const route of shown.slice(0, displayedRouteLimit)) {
     const item = make('li');
     const link = make('button', '', 'route-button');
     if (selected.key === route.key) {
@@ -93,6 +139,7 @@ function renderList() {
 function setPage(value) {
   page = value;
   filter = 'all';
+  displayedRouteLimit = routeBatchSize;
   $('#search').value = '';
   $$('.filters button').forEach(button => button.setAttribute('aria-pressed', button.dataset.filter === filter));
   $$('[data-page]').forEach(button => {
@@ -105,7 +152,6 @@ function setPage(value) {
   $('#title').textContent = traffic ? '即時路況' : '桃園公車與客運';
   $('#subtitle').textContent = traffic ? '查看桃園道路車速與公車營運異動。' : '查路線、看車到哪了，收藏每天搭的那一班。';
   $('#list-title').textContent = page === 'favorites' ? '我的最愛' : '找路線';
-  $('#load-catalog').hidden = page === 'favorites' || catalogReady.size === 2;
   if (traffic && !trafficLoaded && !$('#traffic-refresh').disabled) refreshTraffic();
   if (!traffic) {
     map?.invalidateSize();
@@ -359,30 +405,32 @@ function updateLiveNote(active) {
   if (!stopGroups.some(group => group.Direction === direction)) $('#stops-empty').textContent = '這個方向暫無站牌資料。';
 }
 
-async function refreshCatalog() {
-  const control = $('#load-catalog');
-  control.disabled = true;
-  control.textContent = '載入中…';
-  const types = Object.keys(names).filter(type => !catalogReady.has(type));
-  const results = await Promise.allSettled(types.map(loadCatalog));
-  for (let i = 0; i < types.length; i++) {
-    const outcome = results[i];
-    if (outcome.status !== 'fulfilled') continue;
-    const routes = new Map(catalog.map(route => [route.key, route]));
-    outcome.value.forEach(route => routes.set(route.key, route));
-    catalog = [...routes.values()];
-    catalogReady.add(types[i]);
-  }
-  selected = catalog.find(route => route.key === selected.key) ?? selected;
-  favorites = favorites.map(saved => catalog.find(route => route.key === saved.key) ?? saved);
+async function refreshCatalog(retry = false) {
+  if (loadingCatalog) return;
+  const now = Date.now();
+  const types = catalogTypes.filter(type => retry ? catalogFailures.has(type)
+    : !catalogCache[type] || now - catalogCache[type].updated >= catalogMaxAge);
+  if (!types.length) return;
+  loadingCatalog = true;
   renderList();
-  renderDetail();
-  control.disabled = false;
-  control.hidden = page === 'favorites' || catalogReady.size === 2;
-  control.textContent = results.every(result => result.status === 'fulfilled') ? '載入更多路線 ↗' : '重新連線 ↻';
-  if (page === 'routes' && results.some(result => result.status === 'rejected')) {
-    $('#catalog-label').textContent += ' · TDX 連線有限';
-  }
+  await Promise.all(types.map(async type => {
+    try {
+      const routes = await loadCatalog(type);
+      if (!routes.length) throw new Error('Empty route catalog');
+      catalogCache[type] = {routes, updated: Date.now()};
+      catalogFailures.delete(type);
+      try { localStorage.setItem(catalogStorageKey, JSON.stringify(catalogCache)); } catch { /* Keep the current tab usable. */ }
+      catalog = catalogRoutes();
+      selected = catalog.find(route => route.key === selected.key) ?? selected;
+      favorites = favorites.map(saved => catalog.find(route => route.key === saved.key) ?? saved);
+      if (page !== 'traffic') renderDetail();
+    } catch {
+      catalogFailures.add(type);
+    }
+    renderList();
+  }));
+  loadingCatalog = false;
+  renderList();
 }
 
 function renderTraffic() {
@@ -421,6 +469,7 @@ async function refreshTraffic() {
 $$('[data-page]').forEach(button => button.onclick = () => setPage(button.dataset.page));
 $$('.filters button').forEach(button => button.onclick = () => {
   filter = button.dataset.filter;
+  displayedRouteLimit = routeBatchSize;
   $$('.filters button').forEach(item => item.setAttribute('aria-pressed', item === button));
   renderList();
 });
@@ -429,8 +478,18 @@ $$('.directions button').forEach(button => button.onclick = () => {
   updateLiveNote(renderDetail(true));
 });
 $('#search-form').onsubmit = event => event.preventDefault();
-$('#search').oninput = renderList;
-$('#load-catalog').onclick = refreshCatalog;
+$('#search').oninput = () => {
+  displayedRouteLimit = routeBatchSize;
+  renderList();
+};
+$('#load-catalog').onclick = () => refreshCatalog(true);
+$('#more-routes').onclick = () => {
+  const previousLimit = displayedRouteLimit;
+  displayedRouteLimit += routeBatchSize;
+  renderList();
+  const next = $('#route-list').children[previousLimit]?.querySelector('.route-button');
+  next?.focus();
+};
 $('#detail-star').onclick = () => toggleFavorite(selected);
 $('#live').onclick = () => refreshLive();
 $('#follow').onclick = () => {
@@ -450,6 +509,7 @@ $('#traffic-refresh').onclick = refreshTraffic;
 $('#traffic-search').oninput = renderTraffic;
 $('#official-traffic').href = sources.traffic;
 select(selected, {autoUpdate: false});
+refreshCatalog();
 syncTracking();
 window.addEventListener('load', () => {
   if (window.L) {

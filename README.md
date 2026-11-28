@@ -8,7 +8,7 @@
 
 ## 資料來源
 
-- [交通部 TDX](https://tdx.transportdata.tw/api-service/swagger) 提供公車與客運路線、站牌、車輛位置及到站預估。預設為瀏覽器訪客模式，受每個來源 IP 每日 20 次的限制。完整路線需按「載入更多路線」。客運目錄依桃園起訖地名篩選，涵蓋部分跨縣市路線。兩端皆在市外而中途停靠桃園的路線，請另查[公路局客運動態](https://www.taiwanbus.tw/)。
+- [交通部 TDX](https://tdx.transportdata.tw/api-service/swagger) 提供公車與客運路線、站牌、車輛位置及到站預估。預設為瀏覽器訪客模式，受每個來源 IP 每日 20 次的限制。開啟網站即自動載入路線目錄。成功取得的路線會在同一瀏覽器保留，24 小時後再自動更新。若更新失敗，會優先顯示上次儲存的路線。客運目錄依桃園起訖地名篩選，涵蓋部分跨縣市路線。兩端皆在市外而中途停靠桃園的路線，請另查[公路局客運動態](https://www.taiwanbus.tw/)。
 - [交通部 TDX 路況資訊 v2](https://tdx.transportdata.tw/api-service/swagger/basic/7f07d940-91a4-495d-9465-1c9df89d709c) 提供桃園市路段名稱、車速、壅塞等級及回報時間。未取到路名的資料以路段編號顯示。
 - 資料無法載入或訪客額度用完時，介面提供官方查詢入口。車輛圖示只使用近五分鐘的定位回報。
 - [Leaflet](https://leafletjs.com/) 與 [OpenStreetMap](https://www.openstreetmap.org/copyright) 提供地圖。
