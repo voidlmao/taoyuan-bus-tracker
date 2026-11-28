@@ -3,7 +3,7 @@ export const sources = {
   coach: 'https://www.taiwanbus.tw/',
   traffic: 'https://traffic.tycg.gov.tw/',
   tdx: 'https://tdx.transportdata.tw/api/basic/v2/Bus',
-  road: 'https://opendata.tycg.gov.tw/api/dataset/7b879012-ec7f-4ea6-8af4-9e5ea1bcb39c/resource/65b918a0-f2e4-4f76-8577-378b4fbb7795/download',
+  road: 'https://tdx.transportdata.tw/api/basic/v2/Road/Traffic/',
 };
 
 const common = [
@@ -23,19 +23,18 @@ const scope = {city: 'City/Taoyuan', coach: 'InterCity'};
 const worker = ''; // Optional deployed API origin. See README.md.
 const cache = new Map();
 
-async function get(url, mode, signal) {
-  const location = worker && mode === 'tdx' ? worker.replace(/\/$/, '') + '/bus/' + url.slice(sources.tdx.length + 1)
-    : worker && mode === 'road' ? worker.replace(/\/$/, '') + '/traffic' : url;
-  const options = {signal, headers: {Accept: mode === 'tdx' ? 'application/json' : 'application/xml, text/xml'}};
-  const response = await fetch(location, options);
+async function json(url, signal) {
+  const response = await fetch(url, {signal, headers: {Accept: 'application/json'}});
   if (!response.ok) throw Object.assign(new Error('HTTP ' + response.status), {status: response.status});
-  return mode === 'tdx' ? response.json() : response.text();
+  return response.json();
 }
+
+const api = (path, direct) => worker ? worker.replace(/\/$/, '') + '/' + path : direct;
 
 function bus(kind, type, query, timeout = 10_000) {
   const params = new URLSearchParams({'$format': 'JSON', ...query});
-  const url = sources.tdx + '/' + kind + '/' + scope[type] + '?' + params;
-  return get(url, 'tdx', AbortSignal.timeout(timeout)).then(rows => {
+  const path = kind + '/' + scope[type] + '?' + params;
+  return json(api('bus/' + path, sources.tdx + '/' + path), AbortSignal.timeout(timeout)).then(rows => {
     if (!Array.isArray(rows)) throw new Error('Unexpected feed');
     return rows;
   });
@@ -95,18 +94,25 @@ export function etaLabel(row) {
   return Math.ceil(EstimateTime / 60) + ' 分鐘';
 }
 
+let roadSections;
+
+function roadFeed(kind, path) {
+  return json(api('traffic/' + kind, sources.road + path + '?%24format=JSON'), AbortSignal.timeout(9000));
+}
+
 export async function loadTraffic() {
-  const xml = new DOMParser().parseFromString(await get(sources.road, 'road', AbortSignal.timeout(9000)), 'application/xml');
-  if (xml.querySelector('parsererror')) throw new Error('Invalid road feed');
-  const value = (node, tag) => node.getElementsByTagNameNS('*', tag)[0]?.textContent.trim() || '';
-  const nodes = Array.from(xml.getElementsByTagNameNS('*', 'SectionID'), element => element.parentElement);
-  if (!nodes.length && !/Section(List|Lives?)$/i.test(xml.documentElement.localName)) throw new Error('Unexpected road feed');
-  return nodes.map(node => {
-    const speed = value(node, 'TravelSpeed');
-    return {
-      id: value(node, 'SectionID'), name: value(node, 'SectionName'),
-      speed: speed && +speed >= 0 ? +speed : null,
-      level: value(node, 'CongestionLevel'), at: value(node, 'DataCollectTime'),
-    };
-  }).filter(row => row.id);
+  const sectionRequest = roadSections ? Promise.resolve(roadSections) : roadFeed('sections', 'Section/City/Taoyuan')
+    .then(feed => {
+      roadSections = new Map((feed.Sections ?? []).map(section => [section.SectionID, section.SectionName || section.RoadName]));
+      return roadSections;
+    }).catch(() => new Map());
+  const [live, sections] = await Promise.all([roadFeed('live', 'Live/City/Taoyuan'), sectionRequest]);
+  if (!Array.isArray(live.LiveTraffics)) throw new Error('Unexpected road feed');
+  const rows = live.LiveTraffics.filter(row => row.SectionID).map(row => ({
+    id: row.SectionID, name: sections.get(row.SectionID) || '',
+    speed: +row.CongestionLevel !== 0 && Number.isFinite(row.TravelSpeed) && row.TravelSpeed >= 0 ? row.TravelSpeed : null,
+    level: /^[1-5]$/.test(row.CongestionLevel) ? Number(row.CongestionLevel) : null,
+    at: row.DataCollectTime || live.SrcUpdateTime || live.UpdateTime,
+  }));
+  return {rows, at: live.SrcUpdateTime || live.UpdateTime};
 }

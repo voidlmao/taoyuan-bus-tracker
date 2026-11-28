@@ -1,6 +1,10 @@
 const tdx = 'https://tdx.transportdata.tw/api/basic/v2/Bus/';
 const tokenUrl = 'https://tdx.transportdata.tw/auth/realms/TDXConnect/protocol/openid-connect/token';
-const road = 'https://opendata.tycg.gov.tw/api/dataset/7b879012-ec7f-4ea6-8af4-9e5ea1bcb39c/resource/65b918a0-f2e4-4f76-8577-378b4fbb7795/download';
+const road = 'https://tdx.transportdata.tw/api/basic/v2/Road/Traffic/';
+const roadPaths = new Map([
+  ['/traffic/live', 'Live/City/Taoyuan'],
+  ['/traffic/sections', 'Section/City/Taoyuan'],
+]);
 
 let token;
 let tokenRequest;
@@ -50,13 +54,14 @@ export default {
     if (request.method !== 'GET') return new Response('Method not allowed', {status: 405, headers});
     const url = new URL(request.url);
     const bus = allowedBusPath(url.pathname, url.searchParams);
-    if (url.pathname !== '/traffic' && !bus) return new Response('Not found', {status: 404, headers});
+    const roadPath = roadPaths.get(url.pathname);
+    if (!roadPath && !bus) return new Response('Not found', {status: 404, headers});
     try {
-      const options = {signal: AbortSignal.timeout(9000)};
-      if (bus) options.headers = {Authorization: 'Bearer ' + await accessToken(env), Accept: 'application/json'};
-      const upstream = await fetch(bus ? bus.url : road, options);
+      const bearer = await accessToken(env);
+      const options = {signal: AbortSignal.timeout(9000), headers: {Authorization: 'Bearer ' + bearer, Accept: 'application/json'}};
+      const upstream = await fetch(bus ? bus.url : road + roadPath + '?%24format=JSON', options);
       headers['Content-Type'] = upstream.headers.get('Content-Type') || 'application/octet-stream';
-      headers['Cache-Control'] = upstream.ok ? 'public, max-age=' + (bus?.kind === 'Route' ? 3600 : bus?.kind === 'StopOfRoute' ? 600 : 20) : 'no-store';
+      headers['Cache-Control'] = upstream.ok ? 'public, max-age=' + (bus?.kind === 'Route' || roadPath?.startsWith('Section/') ? 3600 : bus?.kind === 'StopOfRoute' ? 600 : 20) : 'no-store';
       return new Response(upstream.body, {status: upstream.status, headers});
     } catch {
       return new Response('Upstream unavailable', {status: 502, headers});

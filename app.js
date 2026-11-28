@@ -261,7 +261,8 @@ function renderTraffic() {
   for (const row of matched.slice(0, 200)) {
     const item = make('li');
     const label = make('div');
-    label.append(make('strong', row.name || '路段 ' + row.id), make('small', (timeLabel(row.at) || '無回報時間') + (row.level ? ' · ' + row.level : '')));
+    label.append(make('strong', row.name || '路段 ' + row.id), make('small', (timeLabel(row.at) || '無回報時間') + (row.level ? ' · 壅塞等級 ' + row.level : '')));
+    if (row.level) item.dataset.level = row.level;
     item.append(label, make('span', row.speed === null ? '—' : row.speed + ' km/h'));
     $('#traffic-list').append(item);
   }
@@ -271,13 +272,14 @@ function renderTraffic() {
 async function refreshTraffic() {
   const control = $('#traffic-refresh');
   control.disabled = true;
-  $('#traffic-note').textContent = '向桃園市政府查詢中…';
+  $('#traffic-note').textContent = '向 TDX 查詢中…';
   try {
-    trafficRows = (await loadTraffic()).sort((a, b) => (a.speed ?? Infinity) - (b.speed ?? Infinity));
+    const feed = await loadTraffic();
+    trafficRows = feed.rows.sort((a, b) => (a.speed ?? Infinity) - (b.speed ?? Infinity));
     trafficLoaded = true;
-    $('#traffic-note').textContent = trafficRows.length ? '共 ' + trafficRows.length + ' 筆路段回報，依車速由慢到快排列。' : '目前沒有路段回報。';
+    $('#traffic-note').textContent = trafficRows.length ? '共 ' + trafficRows.length + ' 筆路段 · 依車速由慢到快排列' + (timeLabel(feed.at) ? ' · 資料時間 ' + timeLabel(feed.at) : '') : '目前沒有路段回報。';
   } catch {
-    $('#traffic-note').textContent = trafficLoaded ? '更新失敗，下方保留上次取得的資料與時間。' : '目前無法載入市府路況資料，請使用下方官方查詢。';
+    $('#traffic-note').textContent = trafficLoaded ? '更新失敗，下方保留上次取得的資料與時間。' : '目前無法載入 TDX 路況或訪客額度已用完，請使用下方官方查詢。';
   } finally {
     renderTraffic();
     control.disabled = false;
