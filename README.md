@@ -1,2 +1,18 @@
-# taoyuan-bus-tracker
-桃園市區公車、公路客運與即時路況查詢
+# 桃園搭車
+
+繁體中文的 GitHub Pages 靜態網站，可查桃園市區公車及公路／國道客運、收藏路線、更新車輛 GPS 位置及預估到站時間，以及查詢市區道路路況。最愛存在目前瀏覽器的 localStorage。
+
+## 本機預覽
+
+在專案目錄執行 `python -m http.server 8000`，再開啟 http://localhost:8000 。Pages 的發佈來源是 `main` 分支的根目錄。
+
+## 資料來源
+
+- [交通部 TDX](https://tdx.transportdata.tw/api-service/swagger) 提供公車與客運路線、站牌、車輛位置及到站預估。預設為瀏覽器訪客模式，受每個來源 IP 每日 20 次的限制。完整路線需按「載入更多路線」。客運目錄依桃園起訖地名篩選，涵蓋部分跨縣市路線。兩端皆在市外而中途停靠桃園的路線，請另查[公路局客運動態](https://www.taiwanbus.tw/)。
+- [桃園市政府路段即時資料](https://data.gov.tw/dataset/149619) 提供車速、壅塞程度及回報時間。來源有回傳路段名稱時會顯示名稱，否則顯示路段編號。
+- 資料無法載入或訪客額度用完時，介面提供官方查詢入口。車輛圖示只使用近五分鐘的定位回報。
+- [Leaflet](https://leafletjs.com/) 與 [OpenStreetMap](https://www.openstreetmap.org/copyright) 提供地圖。
+
+## 接入自己的 TDX API
+
+若要擴充訪客額度，可部署 `worker.mjs` 至 Cloudflare Workers，將 `TDX_CLIENT_ID`、`TDX_CLIENT_SECRET` 設為 Worker secrets，將 `PAGES_ORIGIN` 設成 Pages 的網域來源（例如 `https://voidlmao.github.io`），然後將部署網址填入 `data.js` 的 `worker`。Worker 將交通局 XML 與 TDX 轉成瀏覽器可呼叫的同一個 API。請將 TDX 金鑰保留在 Worker 的 secrets 中。

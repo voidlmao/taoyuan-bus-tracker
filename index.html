@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f5ef">
+  <meta name="description" content="查詢桃園市區公車、公路客運、即時車輛位置與道路路況，收藏常搭路線。">
+  <title>桃園搭車｜公車與客運</title>
+  <link rel="icon" href="./bus.svg">
+  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="top"><div class="wrap header">
+    <a class="brand" href="./"><img src="./bus.svg" alt="">桃園搭車</a>
+    <nav aria-label="主要功能">
+      <button type="button" data-page="routes" aria-current="page">查路線</button>
+      <button type="button" data-page="favorites">★ 最愛</button>
+      <button type="button" data-page="traffic">即時路況</button>
+    </nav>
+  </div></header>
+  <main class="wrap">
+    <section class="intro">
+      <div class="eyebrow"><span></span> 桃園市區公車・公路與國道客運</div>
+      <h1 id="title">桃園公車與客運</h1>
+      <p id="subtitle">查路線、看車到哪了，收藏每天搭的那一班。</p>
+    </section>
+    <section id="transit" class="workspace" aria-label="路線查詢">
+      <aside class="card directory">
+        <div class="panel-head">
+          <h2 id="list-title">找路線</h2>
+          <form id="search-form" role="search">
+            <label for="search" class="sr">路線編號、起訖站或客運業者</label>
+            <div class="search-box"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg><input id="search" placeholder="路線編號、起訖站或業者" type="search" autocomplete="off"></div>
+          </form>
+          <div class="filters" aria-label="路線類型">
+            <button data-filter="all" aria-pressed="true">全部</button>
+            <button data-filter="city" aria-pressed="false">市區公車</button>
+            <button data-filter="coach" aria-pressed="false">公路／國道客運</button>
+          </div>
+        </div>
+        <div class="list-caption"><span id="catalog-label" role="status">常用路線</span><button id="load-catalog" class="text-button">載入更多路線 ↗</button></div>
+        <ul id="route-list" class="route-list"></ul>
+      </aside>
+      <article class="card detail" aria-label="路線詳情">
+        <div class="detail-head">
+          <div class="metadata" id="route-meta"></div>
+          <div class="detail-title"><h2 id="route-title"></h2><button id="detail-star" class="star" type="button" aria-label="收藏路線">☆</button></div>
+          <div class="detail-bar">
+            <div class="directions" aria-label="行車方向"><button data-direction="0" aria-pressed="true">去程</button><button data-direction="1" aria-pressed="false">回程</button></div>
+            <button id="live" class="primary" type="button">更新車輛位置</button>
+          </div>
+          <p id="live-note" class="note" role="status"></p>
+        </div>
+        <div id="map" class="map" role="region" aria-label="路線與車輛地圖"><div class="map-fallback">地圖載入中…</div></div>
+        <div class="map-caption"><span><i class="dot route-dot"></i> 路線站牌</span><span><i class="dot vehicle-dot"></i> 公車位置</span><button id="fit" class="text-button" type="button">重設範圍</button></div>
+        <section class="stops"><h3>停靠站與預估到站</h3><ol id="stops-list"></ol><p id="stops-empty" class="note"></p><a id="official" target="_blank" rel="noopener">前往官方公車動態 ↗</a></section>
+      </article>
+    </section>
+    <section id="traffic-panel" class="card traffic" hidden>
+      <div class="detail-head">
+        <h2>桃園道路路況</h2>
+        <p class="note" id="traffic-note" role="status">載入桃園市道路壅塞、車速與資料時間。</p>
+        <div class="detail-bar"><button id="traffic-refresh" class="primary" type="button">更新路況</button><label class="sr" for="traffic-search">篩選路況</label><input id="traffic-search" type="search" placeholder="輸入道路名稱或路段編號"></div>
+      </div>
+      <ul id="traffic-list" class="traffic-list"></ul>
+      <div class="traffic-links">
+        <a id="official-traffic" target="_blank" rel="noopener">桃園市即時路況 ↗</a>
+        <a href="https://1968.freeway.gov.tw/" target="_blank" rel="noopener">高速公路 1968 ↗</a>
+        <a href="https://tao.ibus.lhy.com.tw/ibusWeb/v0/Announcement/" target="_blank" rel="noopener">公車改道與停駛公告 ↗</a>
+      </div>
+    </section>
+    <noscript>請啟用 JavaScript 使用路線查詢與收藏。</noscript>
+  </main>
+  <footer class="wrap footer"><span>桃園搭車</span><span>資料來源：交通部 TDX、桃園市政府交通局 · 地圖 © OpenStreetMap contributors</span></footer>
+</body>
+</html>
