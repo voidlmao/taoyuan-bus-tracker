@@ -65,10 +65,14 @@ export async function loadStops(route) {
   return rows;
 }
 
+export function loadVehicles(route) {
+  return bus('RealTimeByFrequency', route.type, routeQuery(route));
+}
+
 export function loadLive(route) {
   const query = routeQuery(route);
   return Promise.allSettled([
-    bus('RealTimeByFrequency', route.type, query),
+    loadVehicles(route),
     bus('EstimatedTimeOfArrival', route.type, query),
   ]);
 }

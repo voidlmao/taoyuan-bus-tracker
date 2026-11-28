@@ -4,3 +4,8 @@
 @media(max-width:735px){.wrap{padding-inline:14px}.header{min-height:59px}.brand{font-size:16px;gap:6px}.brand img{width:30px;height:30px}.header nav button{font-size:13px;padding-inline:5px}.intro{padding-block:25px 18px}.workspace{grid-template-columns:1fr;gap:12px}.panel-head,.detail-head,.stops{padding-inline:14px}.list-caption,.map-caption{padding-inline:14px}.route-list{max-height:209px}.map{height:295px}.footer{flex-direction:column}}
 .traffic-list li[data-level="4"] small,.traffic-list li[data-level="5"] small{color:#913d21;font-weight:700}
 .traffic-list li>span{white-space:nowrap;font-variant-numeric:tabular-nums}
+.follow-control{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;margin-top:9px}
+.follow-control .note{margin:0}
+.follow-button{background:#f5f8f1;border:1px solid #c7d7c4;border-radius:8px;color:var(--green);font-weight:740;padding:5px 9px}
+.follow-button[aria-pressed=true]{background:#e5eed9}
+.bus-pin.nearest{background:#205740;box-shadow:0 0 0 3px #accd8a,0 2px 6px #26382075}

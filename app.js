@@ -1,4 +1,4 @@
-import {sources, defaults, names, normalize, textName, loadCatalog, loadStops, loadLive, point, timeLabel, etaLabel, loadTraffic} from './data.js?v=2';
+import {sources, defaults, names, normalize, textName, loadCatalog, loadStops, loadLive, loadVehicles, point, timeLabel, etaLabel, loadTraffic} from './data.js?v=3';
 
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
@@ -22,7 +22,15 @@ let direction = 0;
 let stopGroups = [];
 let vehicles = [];
 let estimates = [];
-let map, layers, bounds;
+let estimateTime = 0;
+let map, layers, vehicleLayer, bounds;
+let followEnabled = true;
+let locationWatch = null;
+let locationVersion = 0;
+let location = null;
+let locationNote = '等待定位授權…';
+let refreshTimer;
+const trackingInterval = 90_000;
 let detailVersion = 0;
 let lastLive = null;
 let trafficRows = [];
@@ -104,6 +112,7 @@ function setPage(value) {
     if (page === 'favorites' && favorites.length && !favorites.some(route => route.key === selected.key)) select(favorites[0]);
     else renderList();
   }
+  syncTracking();
 }
 
 function initMap() {
@@ -115,6 +124,7 @@ function initMap() {
     maxZoom: 19,
   }).addTo(map);
   layers = L.layerGroup().addTo(map);
+  vehicleLayer = L.layerGroup().addTo(map);
 }
 
 function fitMap(reset = false) {
@@ -160,24 +170,121 @@ function renderDetail(reframe = false) {
       control.onclick = () => { map.setView(position, 16); marker.openPopup(); };
     }
   }
-  const active = vehicles.filter(vehicle => vehicle.Direction === direction && focusSubroute(vehicle) && point(vehicle.BusPosition));
-  if (map) {
-    for (const vehicle of active) {
-      const position = point(vehicle.BusPosition);
-      const time = timeLabel(vehicle.GPSTime || vehicle.UpdateTime);
-      markers.push(position);
-      L.marker(position, {
-        title: '車輛 ' + (vehicle.PlateNumb || selected.code),
-        icon: L.divIcon({html: '▰', className: 'bus-pin', iconSize: [27, 27], iconAnchor: [13, 13]}),
-      }).addTo(layers).bindPopup(make('div', [selected.code, vehicle.PlateNumb, time && 'GPS ' + time].filter(Boolean).join(' · ')));
-    }
-    bounds = L.latLngBounds(markers);
-    if (reframe) fitMap(true);
+  bounds = map && L.latLngBounds(markers);
+  const active = renderVehicles(reframe);
+  return active;
+}
+
+function fresh(vehicle) {
+  const time = Date.parse(vehicle.GPSTime || vehicle.UpdateTime);
+  const age = Date.now() - time;
+  return age >= -60_000 && age <= 5 * 60_000 && vehicle.BusStatus !== 99;
+}
+
+function renderVehicles(reframe = false) {
+  const active = vehicles.filter(vehicle => vehicle.Direction === direction && fresh(vehicle) && point(vehicle.BusPosition));
+  const status = $('#follow-note');
+  const button = $('#follow');
+  button.setAttribute('aria-pressed', followEnabled);
+  if (!map || !location || !followEnabled || page === 'traffic') {
+    const message = !followEnabled ? '已暫停自動追蹤。' : location && !map ? '已定位，地圖尚未載入。' : locationNote;
+    if (status.textContent !== message) status.textContent = message;
+  }
+  if (!map || page === 'traffic') return active.length;
+
+  const canFollow = followEnabled && location;
+  const nearest = canFollow ? active.reduce((best, vehicle) => {
+    const position = point(vehicle.BusPosition);
+    const distance = map.distance(location, position);
+    return !best || distance < best.distance ? {vehicle, position, distance} : best;
+  }, null) : null;
+  vehicleLayer.clearLayers();
+  if (canFollow) {
+    L.circleMarker(location, {radius: 8, color: '#fff', weight: 2, fillColor: '#2563eb', fillOpacity: 1})
+      .addTo(vehicleLayer).bindTooltip('你的位置');
+    const distance = nearest && (nearest.distance < 1000
+      ? Math.round(nearest.distance) + ' 公尺' : (nearest.distance / 1000).toFixed(1) + ' 公里');
+    const plate = nearest?.vehicle.PlateNumb;
+    const message = nearest ? '追蹤中 · ' + (plate ? plate + ' · ' : '') + '直線距離約 ' + distance
+      : '已定位 · 本方向暫無可追蹤車輛。';
+    if (status.textContent !== message) status.textContent = message;
+  }
+  const allBounds = L.latLngBounds([]);
+  if (bounds?.isValid()) allBounds.extend(bounds);
+  for (const vehicle of active) {
+    const position = point(vehicle.BusPosition);
+    const time = timeLabel(vehicle.GPSTime || vehicle.UpdateTime);
+    const following = nearest?.vehicle === vehicle;
+    const size = following ? 33 : 27;
+    allBounds.extend(position);
+    L.marker(position, {
+      title: (following ? '最近車輛 ' : '車輛 ') + (vehicle.PlateNumb || selected.code),
+      zIndexOffset: following ? 1000 : 0,
+      icon: L.divIcon({html: '▰', className: 'bus-pin' + (following ? ' nearest' : ''), iconSize: [size, size], iconAnchor: [size / 2, size / 2]}),
+    }).addTo(vehicleLayer).bindPopup(make('div', [selected.code, vehicle.PlateNumb, time && 'GPS ' + time].filter(Boolean).join(' · ')));
+  }
+  if (nearest) {
+    map.setView(nearest.position, Math.max(14, map.getZoom()), {animate: false});
+  } else if (reframe) {
+    if (allBounds.isValid()) map.fitBounds(allBounds, {padding: [24, 24], maxZoom: 15});
+    else fitMap(true);
   }
   return active.length;
 }
 
+function trackingVisible() {
+  return followEnabled && page !== 'traffic' && !document.hidden;
+}
+
+function scheduleVehicleRefresh() {
+  clearTimeout(refreshTimer);
+  const errorStatus = lastLive?.fixes.reason?.status;
+  if (trackingVisible() && location && errorStatus !== 429 && errorStatus !== 403) {
+    refreshTimer = setTimeout(() => refreshLive(true), trackingInterval);
+  }
+}
+
+function syncTracking() {
+  if (!trackingVisible()) {
+    clearTimeout(refreshTimer);
+    if (locationWatch !== null) {
+      ++locationVersion;
+      navigator.geolocation.clearWatch(locationWatch);
+      locationWatch = null;
+    }
+    location = null;
+    if (page !== 'traffic') renderVehicles();
+    return;
+  }
+  if (locationWatch !== null) return;
+  if (!navigator.geolocation) {
+    locationNote = '這個瀏覽器無法使用定位。';
+    renderVehicles();
+    return;
+  }
+  locationNote = '等待定位授權…';
+  const version = ++locationVersion;
+  locationWatch = navigator.geolocation.watchPosition(({coords}) => {
+    if (!trackingVisible() || version !== locationVersion) return;
+    const firstFix = !location;
+    location = [coords.latitude, coords.longitude];
+    updateLiveNote(renderVehicles());
+    if (!firstFix || $('#live').disabled) return;
+    if (!lastLive) refreshLive();
+    else if (lastLive.fixes.status === 'fulfilled' && Date.now() - lastLive.checkedAt >= trackingInterval) refreshLive(true);
+    else scheduleVehicleRefresh();
+  }, error => {
+    if (!trackingVisible() || version !== locationVersion) return;
+    location = null;
+    clearTimeout(refreshTimer);
+    locationNote = error.code === 1 ? '請在瀏覽器的網站設定中允許定位。' : '暫時無法取得定位。';
+    renderVehicles();
+  }, {enableHighAccuracy: true, timeout: 12_000, maximumAge: 15_000});
+  renderVehicles();
+}
+
 function select(route, scroll = false) {
+  clearTimeout(refreshTimer);
   selected = route;
   direction = 0;
   ++detailVersion;
@@ -185,34 +292,52 @@ function select(route, scroll = false) {
   stopGroups = [];
   vehicles = [];
   estimates = [];
+  estimateTime = 0;
   $('#live').disabled = false;
   $('#live-note').textContent = '點選更新，以查詢這條路線的即時車輛與到站時間。';
   renderList();
   renderDetail(true);
+  if (trackingVisible() && location) refreshLive();
   if (scroll && matchMedia('(max-width: 735px)').matches) $('.detail').scrollIntoView({block: 'start'});
 }
 
-async function refreshLive() {
+async function refreshLive(vehiclesOnly = false) {
   const route = selected;
   const version = detailVersion;
   const control = $('#live');
+  if (control.disabled || (vehiclesOnly && (!trackingVisible() || !location))) return;
+  clearTimeout(refreshTimer);
   control.disabled = true;
   $('#live-note').textContent = '向 TDX 查詢中…';
-  const [stops, [fixes, eta]] = await Promise.all([
-    Promise.allSettled([loadStops(route)]).then(results => results[0]),
-    loadLive(route),
-  ]);
-  if (version !== detailVersion) return;
+  if (vehiclesOnly) {
+    const [fixes] = await Promise.allSettled([loadVehicles(route)]);
+    if (version !== detailVersion) return;
+    applyVehicleResult(fixes, (lastLive?.detailFailures ?? 0), false);
+  } else {
+    const [[stops], [fixes, eta]] = await Promise.all([
+      Promise.allSettled([loadStops(route)]),
+      loadLive(route),
+    ]);
+    if (version !== detailVersion) return;
+    if (stops.status === 'fulfilled') stopGroups = stops.value;
+    estimates = eta.status === 'fulfilled' ? eta.value : [];
+    if (estimates.length) estimateTime = Date.now();
+    const detailFailures = Number(stops.status === 'rejected') + Number(eta.status === 'rejected');
+    applyVehicleResult(fixes, detailFailures, true);
+  }
   control.disabled = false;
-  stopGroups = stops.status === 'fulfilled' ? stops.value : stopGroups;
-  estimates = eta.status === 'fulfilled' ? eta.value : [];
-  const now = Date.now();
-  vehicles = fixes.status === 'fulfilled' ? fixes.value.filter(vehicle => {
-    const time = Date.parse(vehicle.GPSTime || vehicle.UpdateTime);
-    return Number.isFinite(time) && time >= now - 5 * 60_000 && time <= now + 60_000 && vehicle.BusStatus !== 99;
-  }) : [];
-  lastLive = {fixes, failed: [stops, fixes, eta].filter(outcome => outcome.status === 'rejected').length, time: timeLabel(new Date())};
-  updateLiveNote(renderDetail(true));
+  scheduleVehicleRefresh();
+}
+
+function applyVehicleResult(fixes, detailFailures, fullRefresh) {
+  vehicles = fixes.status === 'fulfilled' ? fixes.value : vehicles.filter(fresh);
+  lastLive = {fixes, detailFailures, failed: detailFailures + Number(fixes.status === 'rejected'), time: timeLabel(new Date()), checkedAt: Date.now()};
+  if (!fullRefresh && estimateTime && Date.now() - estimateTime > 3 * 60_000) {
+    estimates = [];
+    estimateTime = 0;
+    fullRefresh = true;
+  }
+  updateLiveNote(fullRefresh ? renderDetail(true) : renderVehicles());
 }
 
 function updateLiveNote(active) {
@@ -300,12 +425,22 @@ $('#search-form').onsubmit = event => event.preventDefault();
 $('#search').oninput = renderList;
 $('#load-catalog').onclick = refreshCatalog;
 $('#detail-star').onclick = () => toggleFavorite(selected);
-$('#live').onclick = refreshLive;
-$('#fit').onclick = () => fitMap(true);
+$('#live').onclick = () => refreshLive();
+$('#follow').onclick = () => {
+  followEnabled = !followEnabled;
+  syncTracking();
+};
+document.addEventListener('visibilitychange', syncTracking);
+$('#fit').onclick = () => {
+  followEnabled = false;
+  syncTracking();
+  renderDetail(true);
+};
 $('#traffic-refresh').onclick = refreshTraffic;
 $('#traffic-search').oninput = renderTraffic;
 $('#official-traffic').href = sources.traffic;
 select(selected);
+syncTracking();
 window.addEventListener('load', () => {
   if (window.L) {
     if (page !== 'traffic') renderDetail(true);
