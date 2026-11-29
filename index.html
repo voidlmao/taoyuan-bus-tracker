@@ -9,13 +9,13 @@
   <link rel="icon" href="./bus.svg">
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
   <link rel="manifest" href="./site.webmanifest">
-  <link rel="stylesheet" href="./style.css?v=13">
+  <link rel="stylesheet" href="./style.css?v=14">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
   <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
   <script defer src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script defer src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.0.22/leaflet-maplibre-gl.js"></script>
-  <script type="module" src="./app.js?v=23"></script>
+  <script type="module" src="./app.js?v=24"></script>
 </head>
 <body>
   <header class="top"><div class="wrap header">
@@ -36,11 +36,15 @@
       <aside class="card directory">
         <div class="panel-head">
           <h2 id="list-title">找路線</h2>
+          <div id="favorite-views" class="directions" role="group" aria-label="收藏類型" hidden>
+            <button type="button" data-favorite-view="routes" aria-pressed="true">最愛公車</button>
+            <button type="button" data-favorite-view="stations" aria-pressed="false">最愛站牌</button>
+          </div>
           <form id="search-form" role="search">
             <label for="search" class="sr">路線編號、起訖站或客運業者</label>
             <div class="search-box"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg><input id="search" placeholder="路線編號、起訖站或業者" type="search" autocomplete="off"></div>
           </form>
-          <div class="filters" aria-label="路線類型">
+          <div id="route-filters" class="filters" aria-label="路線類型">
             <button data-filter="all" aria-pressed="true">全部</button>
             <button data-filter="city" aria-pressed="false">市區公車</button>
             <button data-filter="coach" aria-pressed="false">公路／國道客運</button>
@@ -53,6 +57,10 @@
         <div id="catalog-caption" class="list-caption" hidden><span id="catalog-label" role="status">常用路線</span><button id="load-catalog" class="text-button" type="button" hidden>重新載入路線 ↻</button></div>
         <ul id="route-list" class="route-list" hidden></ul>
         <div id="more-routes-panel" class="list-caption" hidden><button id="more-routes" class="text-button" type="button">顯示更多路線</button></div>
+        <div id="favorite-station-panel" hidden>
+          <ul id="favorite-stations" class="route-list favorites-list" aria-label="最愛站牌"></ul>
+          <div id="favorite-station-details"></div>
+        </div>
       </aside>
       <article class="card detail" aria-label="路線詳情" hidden>
         <div class="detail-head">
@@ -113,8 +121,11 @@
         <p class="note">定位查站時，位置會傳給桃園市公車服務。也可直接搜尋站名。</p>
         <div id="nearby-stations" class="filters" aria-label="附近站牌"></div>
       </div>
-      <section class="stops" aria-labelledby="nearby-arrivals-title">
-        <h3 id="nearby-arrivals-title">停靠路線與預估到站</h3>
+      <section id="station-arrivals" class="stops" aria-labelledby="nearby-arrivals-title" hidden>
+        <div class="station-arrivals-head">
+          <h3 id="nearby-arrivals-title">停靠路線與預估到站</h3>
+          <button id="station-star" class="star" type="button" aria-label="收藏站牌">☆</button>
+        </div>
         <div id="next-arrival" class="next-arrival" hidden>
           <span>下一班公車</span><strong id="next-arrival-text"></strong>
         </div>

@@ -16,6 +16,10 @@ const readFavorites = () => {
 };
 
 let favorites = readFavorites();
+const stationFavoritesKey = 'taoyuan-station-favorites-v1';
+let favoriteStations = readFavoriteStations();
+let favoriteView = !favorites.length && favoriteStations.length ? 'stations' : 'routes';
+let favoriteStation = null;
 const catalogStorageKey = 'taoyuan-catalog-v1';
 const catalogMaxAge = 24 * 60 * 60_000;
 const routeBatchSize = 180;
@@ -138,12 +142,103 @@ function toggleFavorite(route) {
   renderList();
 }
 
+function readFavoriteStations() {
+  try {
+    return JSON.parse(localStorage.getItem(stationFavoritesKey) || '[]').filter(station =>
+      typeof station?.name === 'string' && station.name.trim() &&
+      Array.isArray(station.position) && station.position.length === 2 && station.position.every(Number.isFinite) &&
+      Array.isArray(station.platforms) && station.platforms.length &&
+      station.platforms.every(platform => Object.hasOwn(names, platform?.type) && Array.isArray(platform.stops)));
+  } catch {
+    return [];
+  }
+}
+
+function sameStation(first, second) {
+  return Boolean(first && second && normalize(first.name) === normalize(second.name) &&
+    distanceMeters(first.position, second.position) <= 80);
+}
+
+function stationStar(button, station) {
+  const saved = favoriteStations.some(item => sameStation(item, station));
+  button.textContent = saved ? '★' : '☆';
+  button.setAttribute('aria-pressed', saved);
+  button.setAttribute('aria-label', (saved ? '移除站牌收藏 ' : '收藏站牌 ') + station.name);
+}
+
+function toggleFavoriteStation(station) {
+  const saved = favoriteStations.some(item => sameStation(item, station));
+  if (saved) {
+    favoriteStations = favoriteStations.filter(item => !sameStation(item, station));
+    if (sameStation(favoriteStation, station)) {
+      favoriteStation = null;
+      syncStationArrivals();
+    }
+  } else {
+    favoriteStations.push({
+      name: station.name,
+      position: station.position,
+      platforms: station.platforms.map(({type, stops}) => ({type, stops})),
+    });
+  }
+  try { localStorage.setItem(stationFavoritesKey, JSON.stringify(favoriteStations)); } catch { /* Keep this tab usable. */ }
+  if (favoriteStationsVisible()) renderFavoriteStations();
+  const current = visibleStation();
+  if (current) stationStar($('#station-star'), current);
+}
+
+function favoriteStationsVisible() {
+  return page === 'favorites' && favoriteView === 'stations';
+}
+
+function visibleStation() {
+  return page === 'nearby' ? nearbyStation : favoriteStationsVisible() ? favoriteStation : null;
+}
+
+function renderFavoriteStations() {
+  const list = $('#favorite-stations');
+  list.replaceChildren();
+  if (!favoriteStations.length) {
+    list.append(make('li', '在「附近站牌」選一個站牌，再點星號收藏。', 'empty'));
+    return;
+  }
+  for (const station of favoriteStations) {
+    const row = make('li');
+    const open = make('button', station.name, 'route-button');
+    open.type = 'button';
+    if (sameStation(station, favoriteStation)) {
+      row.className = 'active';
+      open.setAttribute('aria-current', 'true');
+    }
+    open.onclick = () => {
+      favoriteStation = station;
+      const previous = list.querySelector('[aria-current="true"]');
+      previous?.removeAttribute('aria-current');
+      previous?.parentElement.classList.remove('active');
+      row.classList.add('active');
+      open.setAttribute('aria-current', 'true');
+      showStationArrivals(station);
+      if (matchMedia('(max-width: 735px)').matches) $('#station-arrivals').scrollIntoView({block: 'nearest'});
+    };
+    const save = make('button', '', 'star');
+    save.type = 'button';
+    stationStar(save, station);
+    save.onclick = () => {
+      toggleFavoriteStation(station);
+      $('[data-favorite-view="stations"]').focus();
+    };
+    row.append(open, save);
+    list.append(row);
+  }
+}
+
 function renderList() {
   const isFavorites = page === 'favorites';
+  const stations = favoriteStationsVisible();
   const routeList = $('#route-list');
   const query = normalize($('#search').value);
-  const showResults = isFavorites || Boolean(query) || browsingRoutes || filter !== 'all';
-  $('#home-actions').hidden = showResults;
+  const showResults = !stations && (isFavorites || Boolean(query) || browsingRoutes || filter !== 'all');
+  $('#home-actions').hidden = stations || showResults;
   $('#catalog-caption').hidden = !showResults;
   routeList.hidden = !showResults;
   routeList.classList.toggle('favorites-list', isFavorites);
@@ -199,7 +294,7 @@ function setPage(value) {
   filter = 'all';
   displayedRouteLimit = routeBatchSize;
   $('#search').value = '';
-  $$('.filters button').forEach(button => button.setAttribute('aria-pressed', button.dataset.filter === filter));
+  $$('#route-filters button').forEach(button => button.setAttribute('aria-pressed', button.dataset.filter === filter));
   $$('[data-page]').forEach(button => {
     if (button.dataset.page === page) button.setAttribute('aria-current', 'page');
     else button.removeAttribute('aria-current');
@@ -212,13 +307,22 @@ function setPage(value) {
   $('#title').textContent = nearby ? '附近站牌' : traffic ? '即時路況' : '桃園公車與客運';
   $('#subtitle').textContent = nearby ? '看看附近哪一站有車快到了。' : traffic ? '查看桃園道路車速與公車營運異動。' : '查路線、看車到哪了，收藏每天搭的那一班。';
   $('#list-title').textContent = page === 'favorites' ? '我的最愛' : '找路線';
+  const stations = favoriteStationsVisible();
+  $('#favorite-views').hidden = page !== 'favorites';
+  $$('[data-favorite-view]').forEach(button => button.setAttribute('aria-pressed', button.dataset.favoriteView === favoriteView));
+  $('#favorite-station-panel').hidden = !stations;
+  $('#search-form').hidden = stations;
+  $('#route-filters').hidden = stations;
+  if (stations) renderFavoriteStations();
+  const arrivalHost = stations ? $('#favorite-station-details') : $('#nearby-panel');
+  const arrivals = $('#station-arrivals');
+  if (arrivals.parentElement !== arrivalHost) arrivalHost.append(arrivals);
+  syncStationArrivals();
   if (traffic && !trafficLoaded && !$('#traffic-refresh').disabled) refreshTraffic();
   if (nearby && !nearbyLoaded) {
     if (!homeScreenMode || locationGrantedInSession) refreshNearby();
     else if (!$('#nearby-note').textContent) $('#nearby-note').textContent = '點「使用我的位置」開始定位，或直接搜尋站名。';
   }
-  else if (nearby && nearbyStation) showNearbyArrivals(nearbyStation);
-  else clearTimeout(nearbyRefreshTimer);
   if (!traffic && !nearby) select(null, {autoUpdate: false});
   syncVehicleRefresh();
   syncTracking();
@@ -856,17 +960,33 @@ function renderNearbyStations(stations, active) {
     button.type = 'button';
     button.setAttribute('aria-pressed', station === active);
     button.onclick = () => {
+      nearbyStation = station;
       renderNearbyStations(stations, station);
-      showNearbyArrivals(station);
+      showStationArrivals(station);
     };
     list.append(button);
   }
 }
 
-async function showNearbyArrivals(station, quiet = false) {
+function syncStationArrivals() {
+  const station = visibleStation();
+  if (station) {
+    showStationArrivals(station);
+  } else {
+    clearTimeout(nearbyRefreshTimer);
+    ++nearbyVersion;
+    $('#station-arrivals').hidden = true;
+  }
+}
+
+async function showStationArrivals(station, quiet = false) {
   clearTimeout(nearbyRefreshTimer);
-  if (!quiet) $('#next-arrival').hidden = true;
-  nearbyStation = station;
+  $('#station-arrivals').hidden = false;
+  if (!quiet) {
+    $('#next-arrival').hidden = true;
+    $('#nearby-arrivals-title').textContent = station.name + ' 到站時間';
+    stationStar($('#station-star'), station);
+  }
   const version = ++nearbyVersion;
   const list = $('#nearby-arrivals');
   if (!quiet) list.replaceChildren();
@@ -931,8 +1051,8 @@ async function showNearbyArrivals(station, quiet = false) {
   const failed = feeds.some(feed => feed.status === 'rejected');
   note.textContent = station.name + ' · ' + (ordered.length ? ordered.length + ' 條停靠路線' : '暫無停靠路線資料') +
     (failed ? ' · 部分即時預估無法取得' : '');
-  if (page === 'nearby' && !document.hidden) {
-    nearbyRefreshTimer = setTimeout(() => showNearbyArrivals(station, true), 30_000);
+  if (visibleStation() === station && !document.hidden) {
+    nearbyRefreshTimer = setTimeout(() => showStationArrivals(station, true), 30_000);
   }
 }
 
@@ -945,15 +1065,11 @@ async function refreshNearby(search = '') {
     return;
   }
   const version = ++stationLookupVersion;
-  ++nearbyVersion;
-  clearTimeout(nearbyRefreshTimer);
   nearbyStation = null;
+  syncStationArrivals();
   nearbyQuery = search;
   control.disabled = !search;
   $('#nearby-stations').replaceChildren();
-  $('#nearby-arrivals').replaceChildren();
-  $('#nearby-arrivals-note').textContent = '';
-  $('#next-arrival').hidden = true;
   note.textContent = search ? '正在搜尋站名…' : '正在定位並尋找附近站牌…';
   try {
     const coordinates = search ? null : location ?? await getDevicePosition();
@@ -974,7 +1090,7 @@ async function refreshNearby(search = '') {
     const stations = [];
     stops.sort((a, b) => coordinates ? a.distance - b.distance : a.name.localeCompare(b.name, 'zh-TW'));
     for (const platform of stops) {
-      const same = stations.find(station => normalize(station.name) === normalize(platform.name) && distanceMeters(station.position, platform.position) <= 80);
+      const same = stations.find(station => sameStation(station, platform));
       if (same) same.platforms.push(platform);
       else stations.push({...platform, platforms: [platform]});
     }
@@ -986,10 +1102,11 @@ async function refreshNearby(search = '') {
     nearbyLoaded = true;
     const closest = stations.slice(0, search ? 15 : 8);
     const active = closest[0];
+    nearbyStation = active;
     const resultLabel = search ? '站名搜尋結果' : '依直線距離排序';
     note.textContent = resultLabel + (partial ? ' · 部分站牌來源暫時無法讀取。' : '。');
     renderNearbyStations(closest, active);
-    await showNearbyArrivals(active);
+    if (page === 'nearby') await showStationArrivals(active);
   } catch (error) {
     if (version === stationLookupVersion) note.textContent = locationError(error) + ' 也可搜尋站名。';
   } finally {
@@ -1031,10 +1148,15 @@ async function refreshTraffic() {
 }
 
 $$('[data-page]').forEach(button => button.onclick = () => setPage(button.dataset.page));
-$$('.filters button').forEach(button => button.onclick = () => {
+$$('[data-favorite-view]').forEach(button => button.onclick = () => {
+  if (favoriteView === button.dataset.favoriteView) return;
+  favoriteView = button.dataset.favoriteView;
+  setPage('favorites');
+});
+$$('#route-filters button').forEach(button => button.onclick = () => {
   filter = button.dataset.filter;
   displayedRouteLimit = routeBatchSize;
-  $$('.filters button').forEach(item => item.setAttribute('aria-pressed', item === button));
+  $$('#route-filters button').forEach(item => item.setAttribute('aria-pressed', item === button));
   renderList();
 });
 $$('.directions button').forEach(button => button.onclick = () => {
@@ -1086,7 +1208,8 @@ document.addEventListener('visibilitychange', () => {
   syncVehicleRefresh();
   syncTracking();
   clearTimeout(nearbyRefreshTimer);
-  if (!document.hidden && page === 'nearby' && nearbyStation) showNearbyArrivals(nearbyStation, true);
+  const station = visibleStation();
+  if (!document.hidden && station) showStationArrivals(station, true);
 });
 $('#fit').onclick = () => {
   followSelection = 'off';
@@ -1104,9 +1227,15 @@ $('#station-search-form').onsubmit = event => {
   const search = $('#station-search').value.trim();
   if (search) refreshNearby(search);
 };
+$('#station-star').onclick = () => {
+  const station = visibleStation();
+  if (!station) return;
+  toggleFavoriteStation(station);
+  if (favoriteStationsVisible()) $('[data-favorite-view="stations"]').focus();
+};
 $('#traffic-search').oninput = renderTraffic;
 $('#official-traffic').href = sources.traffic;
-if (favorites.length) setPage('favorites');
+if (favorites.length || favoriteStations.length) setPage('favorites');
 else renderList();
 loadMunicipalCoachCatalog().then(routes => {
   municipalCoachRoutes = routes;
