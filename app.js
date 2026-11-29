@@ -1,5 +1,5 @@
 import {citySnapshot} from './city-routes.js?v=1';
-import {sources, defaults, names, normalize, textName, loadCatalog, loadStops, loadLive, loadVehicles, point, timeLabel, etaLabel, loadTraffic, loadShapes, shapeLines, distanceMeters, loadStations, loadStationArrivals} from './data.js?v=5';
+import {sources, defaults, names, normalize, textName, loadCatalog, loadStops, loadLive, loadVehicles, point, timeLabel, etaLabel, loadTraffic, loadShapes, shapeLines, distanceMeters, loadStations, loadStationArrivals} from './data.js?v=6';
 
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
@@ -26,7 +26,8 @@ let displayedRouteLimit = routeBatchSize;
 let catalog = catalogRoutes();
 let page = 'routes';
 let filter = 'all';
-let selected = catalog[0];
+let selected = null;
+let browsingRoutes = false;
 let direction = 0;
 let stopGroups = [];
 let routeShapes = [];
@@ -38,6 +39,7 @@ let estimates = [];
 let estimateTime = 0;
 let timelineStops = [];
 let chosenStop = null;
+let lastAutoStop = null;
 let etaRequestedAt = 0;
 let map, layers, vehicleLayer, bounds;
 let followEnabled = true;
@@ -107,12 +109,21 @@ function star(button, route) {
 function toggleFavorite(route) {
   favorites = favorites.some(item => item.key === route.key) ? favorites.filter(item => item.key !== route.key) : [...favorites, route];
   try { localStorage.setItem('taoyuan-favorites-v1', JSON.stringify(favorites)); } catch { /* Use in-memory favorites until this tab closes. */ }
-  star($('#detail-star'), selected);
+  if (selected) star($('#detail-star'), selected);
   renderList();
 }
 
 function renderList() {
   const query = normalize($('#search').value);
+  const showResults = page === 'favorites' || Boolean(query) || browsingRoutes || filter !== 'all';
+  $('#home-actions').hidden = showResults;
+  $('#catalog-caption').hidden = !showResults;
+  $('#route-list').hidden = !showResults;
+  if (!showResults) {
+    $('#more-routes-panel').hidden = true;
+    $('#route-list').replaceChildren();
+    return;
+  }
   const routes = page === 'favorites' ? favorites : catalog;
   const shown = routes.filter(route => (
     (filter === 'all' || route.type === filter) && normalize([route.code, route.title, route.operator].join(' ')).includes(query)
@@ -131,7 +142,7 @@ function renderList() {
   for (const route of shown.slice(0, displayedRouteLimit)) {
     const item = make('li');
     const link = make('button', '', 'route-button');
-    if (selected.key === route.key) {
+    if (selected?.key === route.key) {
       item.className = 'active';
       link.setAttribute('aria-current', 'true');
     }
@@ -154,6 +165,7 @@ function renderList() {
 
 function setPage(value) {
   page = value;
+  browsingRoutes = false;
   filter = 'all';
   displayedRouteLimit = routeBatchSize;
   $('#search').value = '';
@@ -172,11 +184,7 @@ function setPage(value) {
   $('#list-title').textContent = page === 'favorites' ? '我的最愛' : '找路線';
   if (traffic && !trafficLoaded && !$('#traffic-refresh').disabled) refreshTraffic();
   if (nearby && !nearbyLoaded) refreshNearby();
-  if (!traffic && !nearby) {
-    map?.invalidateSize();
-    if (page === 'favorites' && favorites.length && !favorites.some(route => route.key === selected.key)) select(favorites[0]);
-    else renderList();
-  }
+  if (!traffic && !nearby) select(null, {autoUpdate: false});
   syncVehicleRefresh();
   syncTracking();
 }
@@ -248,6 +256,7 @@ function displayedStops(which = direction) {
 }
 
 function renderDetail(reframe = false) {
+  if (!selected) return 0;
   $('#route-meta').textContent = [names[selected.type], selected.operator].filter(Boolean).join(' · ');
   $('#route-title').textContent = selected.code + '　' + selected.title;
   star($('#detail-star'), selected);
@@ -264,8 +273,10 @@ function renderDetail(reframe = false) {
   const group = displayedStops();
   const stops = [...(group?.Stops ?? [])].sort((a, b) => a.StopSequence - b.StopSequence);
   const focusSubroute = row => !group?.SubRouteUID || !row.SubRouteUID || row.SubRouteUID === group.SubRouteUID;
-  const arrivals = new Map(estimates.filter(row => row.Direction === direction && focusSubroute(row)).map(row => [row.StopUID || row.StopID, row]));
-  $('#stops-list').replaceChildren();
+  const arrivals = new Map(estimates.filter(row => (row.Direction === direction || (direction === 0 && row.Direction === 2)) && focusSubroute(row)).map(row => [row.StopUID || row.StopID, row]));
+  const stopList = $('#stops-list');
+  const previousScroll = stopList.scrollTop;
+  stopList.replaceChildren();
   timelineStops = stops;
   $('#stops-empty').textContent = stops.length ? '' : '更新車輛位置時會一併查詢站牌及預估到站。';
   initMap();
@@ -324,6 +335,7 @@ function renderDetail(reframe = false) {
   $('#route-line-key').hidden = !lines.length;
   $('#route-line-key .route-swatch').classList.toggle('is-approximate', approximate);
   $('#route-line-label').textContent = approximate ? '站間示意' : '行車路線';
+  let imminent = null;
   for (const stop of stops) {
     const item = make('li', '', 'timeline-stop');
     const name = textName(stop.StopName) || stop.StopUID;
@@ -341,15 +353,38 @@ function renderDetail(reframe = false) {
     };
     item.dataset.stop = id || '';
     item.classList.toggle('chosen', Boolean(id && chosenStop === id));
-    const eta = etaLabel(arrivals.get(id));
+    const arrival = arrivals.get(id);
+    const eta = etaLabel(arrival);
+    const due = eta === '即將到站';
+    if (due && (!imminent || arrival.EstimateTime < imminent.seconds)) {
+      imminent = {row: item, key: id || stop.StopSequence, seconds: arrival.EstimateTime};
+    }
     const badge = make('span', eta === '—' ? '暫無預估' : eta, 'timeline-eta');
-    badge.classList.toggle('due', eta === '即將到站');
+    badge.classList.toggle('due', due);
     item.append(badge, control, make('span', '', 'timeline-position'));
-    $('#stops-list').append(item);
+    stopList.append(item);
   }
+  stopList.scrollTop = previousScroll;
+  if (imminent) imminent.row.classList.add('imminent');
+  scrollToImminent(imminent);
   bounds = map && L.latLngBounds(coordinates);
   const active = renderVehicles(reframe);
   return active;
+}
+
+function scrollToImminent(target) {
+  if (!target) {
+    lastAutoStop = null;
+    return;
+  }
+  const list = $('#stops-list');
+  if (target.key === lastAutoStop || !$('.route-timeline').open || !vehiclePageVisible()) return;
+  requestAnimationFrame(() => {
+    if (!target.row.isConnected || !list.clientHeight || !vehiclePageVisible()) return;
+    const offset = target.row.getBoundingClientRect().top - list.getBoundingClientRect().top;
+    list.scrollTop += offset - (list.clientHeight - target.row.offsetHeight) / 2;
+    lastAutoStop = target.key;
+  });
 }
 
 function fresh(vehicle) {
@@ -456,7 +491,7 @@ function renderVehicles(reframe = false) {
 }
 
 function vehiclePageVisible() {
-  return page !== 'traffic' && page !== 'nearby' && !document.hidden;
+  return Boolean(selected) && page !== 'traffic' && page !== 'nearby' && !document.hidden;
 }
 
 function trackingVisible() {
@@ -512,8 +547,12 @@ function syncTracking() {
 function select(route, {scroll = false, autoUpdate = true, initialDirection = 0, initialStop = null} = {}) {
   clearTimeout(refreshTimer);
   selected = route;
+  $('.detail').hidden = !route;
+  $('.workspace').classList.toggle('has-route', Boolean(route));
   direction = initialDirection;
   chosenStop = initialStop;
+  lastAutoStop = null;
+  $('#stops-list').scrollTop = 0;
   etaRequestedAt = 0;
   ++detailVersion;
   lastLive = null;
@@ -525,6 +564,9 @@ function select(route, {scroll = false, autoUpdate = true, initialDirection = 0,
   $('#live').disabled = false;
   $('#live-note').textContent = '點選路線即可查詢，車輛位置每 30 秒更新。';
   renderList();
+  syncTracking();
+  if (!route) return;
+  map?.invalidateSize({pan: false});
   renderDetail(true);
   if (autoUpdate && vehiclePageVisible()) refreshLive();
   if (scroll && matchMedia('(max-width: 735px)').matches) $('.detail').scrollIntoView({block: 'start'});
@@ -534,7 +576,7 @@ async function refreshLive(vehiclesOnly = false) {
   const route = selected;
   const version = detailVersion;
   const control = $('#live');
-  if (control.disabled || (vehiclesOnly && !vehiclePageVisible())) return;
+  if (!route || control.disabled || (vehiclesOnly && !vehiclePageVisible())) return;
   const requestStartedAt = Date.now();
   clearTimeout(refreshTimer);
   control.disabled = true;
@@ -593,7 +635,7 @@ function updateLiveNote(active) {
     const info = fixes.status === 'fulfilled' ? (active ? '本方向有 ' + active + ' 輛車回報' : '本方向暫無近 5 分鐘 GPS 回報') : '車輛位置暫時無法取得';
     $('#live-note').textContent = info + ' · 查詢於 ' + time + (failed ? ' · 部分資料載入失敗' : '');
   }
-  if (!stopGroups.some(group => group.Direction === direction)) $('#stops-empty').textContent = '這個方向暫無站牌資料。';
+  if (!displayedStops()) $('#stops-empty').textContent = '這個方向暫無站牌資料。';
 }
 
 async function refreshCatalog(retry = false) {
@@ -612,7 +654,7 @@ async function refreshCatalog(retry = false) {
       catalogFailures.delete(type);
       try { localStorage.setItem(catalogStorageKey, JSON.stringify(catalogCache)); } catch { /* Keep the current tab usable. */ }
       catalog = catalogRoutes();
-      selected = catalog.find(route => route.key === selected.key) ?? selected;
+      selected = catalog.find(route => route.key === selected?.key) ?? selected;
       favorites = favorites.map(saved => catalog.find(route => route.key === saved.key) ?? saved);
       if (vehiclePageVisible()) renderDetail();
     } catch {
@@ -784,8 +826,19 @@ $$('.filters button').forEach(button => button.onclick = () => {
 $$('.directions button').forEach(button => button.onclick = () => {
   direction = Number(button.dataset.direction);
   chosenStop = null;
+  lastAutoStop = null;
+  $('#stops-list').scrollTop = 0;
   updateLiveNote(renderDetail(true));
 });
+$('.route-timeline').addEventListener('toggle', () => {
+  if ($('.route-timeline').open && vehiclePageVisible()) renderDetail();
+});
+$('#open-nearby').onclick = () => setPage('nearby');
+$('#browse-routes').onclick = () => {
+  browsingRoutes = true;
+  renderList();
+  $('#search').focus();
+};
 $('#search-form').onsubmit = event => event.preventDefault();
 $('#search').oninput = () => {
   displayedRouteLimit = routeBatchSize;
@@ -818,13 +871,12 @@ $('#traffic-refresh').onclick = refreshTraffic;
 $('#nearby-refresh').onclick = refreshNearby;
 $('#traffic-search').oninput = renderTraffic;
 $('#official-traffic').href = sources.traffic;
-select(selected, {autoUpdate: false});
+renderList();
 refreshCatalog();
-syncTracking();
 window.addEventListener('load', () => {
   if (window.L) {
     if (vehiclePageVisible()) renderDetail(true);
-  } else {
+  } else if ($('#map .map-fallback')) {
     $('#map .map-fallback').textContent = '地圖未載入。你仍可查看下方的停靠站與預估到站。';
   }
 });

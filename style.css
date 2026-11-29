@@ -43,3 +43,7 @@
 .timeline-note{color:#415b50;font-size:12px;margin:2px 0 5px}
 .nearby-route{text-align:left;text-decoration:underline;text-underline-offset:3px}
 @media(max-width:420px){.route-timeline .timeline-stop{grid-template-columns:76px 1fr minmax(18px,auto);gap:6px}.timeline-position{max-width:92px;overflow-wrap:anywhere}}
+.workspace:not(.has-route){grid-template-columns:minmax(0,680px);justify-content:center}
+.home-actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px 20px;padding:0 20px 20px}
+.timeline-stop.imminent{background:#def0e8}
+@media(max-width:735px){.home-actions{padding-inline:14px}}

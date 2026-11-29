@@ -90,7 +90,13 @@ export function timeLabel(value) {
 export function etaLabel(row) {
   if (!row) return '—';
   const {EstimateTime, StopStatus, NextBusTime} = row;
-  if (StopStatus === 1 && NextBusTime && timeLabel(NextBusTime)) return timeLabel(NextBusTime) + ' 發車';
+  if (StopStatus === 1 && NextBusTime) {
+    const departure = new Date(NextBusTime);
+    if (Number.isFinite(departure.getTime())) {
+      const time = new Intl.DateTimeFormat('zh-TW', {timeZone: 'Asia/Taipei', hourCycle: 'h23', hour: '2-digit', minute: '2-digit'}).format(departure);
+      return time + ' 發車';
+    }
+  }
   const status = {1: '尚未發車', 2: '交管不停靠', 3: '末班已過', 4: '今日未營運'};
   if (status[StopStatus]) return status[StopStatus];
   if (!Number.isFinite(EstimateTime) || EstimateTime < 0) return '—';
