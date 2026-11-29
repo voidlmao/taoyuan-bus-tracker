@@ -422,7 +422,7 @@ function renderDetail(reframe = false) {
     ? 'https://www.taiwanbus.tw/eBUSPage/Query/QueryResult.aspx?lan=C&rno=90690'
     : sources[selected.type];
   $('#timeline-code').textContent = selected.code;
-  $$('.directions button').forEach(button => {
+  $$('[data-direction]').forEach(button => {
     const which = Number(button.dataset.direction);
     const routeStops = displayedStops(which)?.Stops;
     const destination = (which === 0 ? selected.to : selected.from) || textName(routeStops?.at(-1)?.StopName);
@@ -1159,7 +1159,7 @@ $$('#route-filters button').forEach(button => button.onclick = () => {
   $$('#route-filters button').forEach(item => item.setAttribute('aria-pressed', item === button));
   renderList();
 });
-$$('.directions button').forEach(button => button.onclick = () => {
+$$('[data-direction]').forEach(button => button.onclick = () => {
   const nextDirection = Number(button.dataset.direction);
   const resetFollow = direction !== nextDirection && followSelection.startsWith('plate:');
   if (resetFollow) followSelection = 'nearest';
