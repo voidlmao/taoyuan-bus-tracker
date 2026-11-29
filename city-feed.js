@@ -1,4 +1,4 @@
-import {query, QUERIES, arrivalStatus, routeTargets} from './municipal-transit.js?v=1';
+import {query, QUERIES, arrivalStatus, routeTargets} from './municipal-transit.js?v=2';
 
 const lang = 'zh';
 const fetchCity = (key, variables = {}) => query(QUERIES[key], {...variables, lang}, AbortSignal.timeout(12_000));
@@ -7,6 +7,7 @@ const name = Zh_tw => ({Zh_tw: String(Zh_tw ?? '')});
 const routeCode = value => String(value ?? '').normalize('NFKC').trim().toUpperCase();
 const position = ({lat, lon}) => ({PositionLat: Number(lat), PositionLon: Number(lon)});
 const stationUID = id => 'MUNI-' + id;
+const municipalRouteType = row => row.opType === 1 ? 'coach' : 'city';
 let catalogRequest;
 const details = new Map();
 
@@ -16,7 +17,7 @@ export function cityCatalog() {
       const routes = nodes(data.routes).filter(row => row.name && Number.isInteger(Number(row.id)));
       if (!routes.length) throw new Error('No municipal routes');
       return routes.map(row => ({
-        type: 'city', key: 'city:' + row.name, cityId: Number(row.id), code: row.name,
+        type: municipalRouteType(row), key: municipalRouteType(row) + ':' + row.name, cityId: Number(row.id), code: row.name,
         from: row.departure, to: row.destination,
         title: [row.departure, row.destination].filter(Boolean).join('－') || row.name,
       }));
@@ -26,16 +27,58 @@ export function cityCatalog() {
 }
 
 export async function cityRouteDetail(route) {
-  const id = route.cityId ?? (await cityCatalog()).find(item => routeCode(item.code) === routeCode(route.code))?.cityId;
+  let id = route.cityId;
+  if (!Number.isInteger(id)) {
+    const matches = (await cityCatalog()).filter(item => routeCode(item.code) === routeCode(route.code));
+    id = (matches.find(item => item.type === route.type) ?? matches[0])?.cityId;
+  }
   if (!Number.isInteger(id)) throw new Error('Municipal route missing');
   const cached = details.get(id);
   if (cached && Date.now() - cached.started < 20_000) return cached.result;
   const result = fetchCity('routeDetail', {id}).then(data => {
     if (!data.route?.stations?.edges?.length) throw new Error('Municipal route has no stops');
-    return data.route;
+    return {...data.route, receivedAt: Date.now()};
   }).catch(error => { details.delete(id); throw error; });
   details.set(id, {started: Date.now(), result});
   return result;
+}
+
+export function cityRouteVehicles(route) {
+  if (!Array.isArray(route.buses?.edges)) throw new Error('Municipal vehicle feed unavailable');
+  return route.buses.edges.filter(({goBack, node}) => [1, 2].includes(goBack) &&
+    Number.isFinite(node?.lat) && Number.isFinite(node?.lon) && node.dutyStatus !== 1)
+    .map(({goBack, node}) => ({
+      Direction: goBack - 1, PlateNumb: node.id, BusPosition: position(node), ReceivedAt: route.receivedAt,
+    }));
+}
+
+export function cityRouteShapes(route) {
+  return [route.routePoint?.go, route.routePoint?.back].flatMap((encoded, Direction) => {
+    if (typeof encoded !== 'string' || !encoded) return [];
+    let index = 0;
+    const readDelta = () => {
+      let value = 0;
+      let shift = 0;
+      while (index < encoded.length && shift <= 25) {
+        const chunk = encoded.charCodeAt(index++) - 63;
+        if (chunk < 0 || chunk > 63) break;
+        value |= (chunk & 31) << shift;
+        if (chunk < 32) return (value & 1) ? ~(value >> 1) : value >> 1;
+        shift += 5;
+      }
+      return NaN;
+    };
+    let lat = 0;
+    let lon = 0;
+    const points = [];
+    while (index < encoded.length) {
+      lat += readDelta();
+      lon += readDelta();
+      if (!Number.isFinite(lat) || !Number.isFinite(lon)) return [];
+      points.push(lon / 100_000 + ' ' + lat / 100_000);
+    }
+    return points.length > 1 ? [{Direction, Geometry: 'LINESTRING (' + points.join(', ') + ')'}] : [];
+  });
 }
 
 export function cityStopGroups(route) {
@@ -59,7 +102,7 @@ function cityEstimate(value, route, id, goBack) {
   return {
     RouteName: name(route.name), Direction: goBack - 1, StopUID: stationUID(id),
     DestinationName: goBack === 1 ? route.destination : route.departure,
-    CityRouteID: Number(route.id ?? route.xno),
+    CityRouteID: Number(route.id ?? route.xno), RouteType: municipalRouteType(route),
     EstimateTime: status.live ? status.rank * 60 : null,
     CityArrivalLabel: status.live ? '' : departure && status.text.includes(value.comeTime) ? departure[1] + ' 發車' : status.text,
   };

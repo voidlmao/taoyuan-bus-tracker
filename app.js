@@ -1,6 +1,6 @@
-import {cityStations, cityStationArrivals} from './city-feed.js?v=1';
+import {cityStations, cityStationArrivals} from './city-feed.js?v=2';
 import {citySnapshot} from './city-routes.js?v=1';
-import {sources, defaults, names, normalize, textName, loadCatalog, loadStops, loadLive, loadVehicles, point, timeLabel, etaLabel, loadTraffic, loadShapes, shapeLines, distanceMeters, loadStations, loadStationArrivals} from './data.js?v=7';
+import {sources, defaults, names, normalize, textName, loadCatalog, loadMunicipalCoachCatalog, loadStops, loadLive, loadVehicles, point, timeLabel, etaLabel, loadTraffic, loadShapes, shapeLines, distanceMeters, loadStations, loadStationArrivals} from './data.js?v=8';
 
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
@@ -24,6 +24,7 @@ const catalogCache = readCatalogCache();
 const catalogFailures = new Set();
 let loadingCatalog = false;
 let displayedRouteLimit = routeBatchSize;
+let municipalCoachRoutes = [];
 let catalog = catalogRoutes();
 let page = 'routes';
 let filter = 'all';
@@ -31,6 +32,7 @@ let selected = null;
 let browsingRoutes = false;
 let direction = 0;
 let stopGroups = [];
+let stopLoadFailed = false;
 let routeShapes = [];
 let nearbyLoaded = false;
 let nearbyStation = null;
@@ -92,7 +94,21 @@ function catalogRoutes() {
       }
     }
   }
+  for (const route of municipalCoachRoutes) {
+    routes.delete('city:' + route.code);
+    const previous = routes.get(route.key);
+    routes.set(route.key, {...previous, ...route});
+  }
   return [...routes.values()];
+}
+
+function updateCatalog() {
+  catalog = catalogRoutes();
+  const current = route => catalog.find(item => item.key === route.key) ??
+    (route.type === 'city' ? municipalCoachRoutes.find(item => item.code === route.code) : undefined) ?? route;
+  if (selected) selected = current(selected);
+  favorites = [...new Map(favorites.map(current).map(route => [route.key, route])).values()];
+  if (vehiclePageVisible()) renderDetail();
 }
 
 function catalogStatus(type) {
@@ -101,7 +117,7 @@ function catalogStatus(type) {
   const saved = types.filter(item => catalogCache[item]);
   if (loadingCatalog) return '正在載入路線 · ';
   if (catalogFailures.size === 0) return '';
-  if (saved.length === 0 && type === 'coach') return '常用客運 · 目錄暫時無法更新 · ';
+  if (saved.length === 0 && type === 'coach') return municipalCoachRoutes.length ? '含桃園市客運資料 · ' : '常用客運 · 目錄暫時無法更新 · ';
   if (saved.length < types.length) return type === 'city' ? '市區備用目錄 · ' : '含備用路線 · 部分目錄暫時無法更新 · ';
   return types.some(item => catalogFailures.has(item)) ? '顯示上次儲存的目錄 · ' : '';
 }
@@ -272,7 +288,9 @@ function renderDetail(reframe = false) {
   $('#route-meta').textContent = [names[selected.type], selected.operator].filter(Boolean).join(' · ');
   $('#route-title').textContent = selected.code + '　' + selected.title;
   star($('#detail-star'), selected);
-  $('#official').href = sources[selected.type];
+  $('#official').href = selected.type === 'coach' && selected.code === '9069'
+    ? 'https://www.taiwanbus.tw/eBUSPage/Query/QueryResult.aspx?lan=C&rno=90690'
+    : sources[selected.type];
   $('#timeline-code').textContent = selected.code;
   $$('.directions button').forEach(button => {
     const which = Number(button.dataset.direction);
@@ -290,7 +308,8 @@ function renderDetail(reframe = false) {
   const previousScroll = stopList.scrollTop;
   stopList.replaceChildren();
   timelineStops = stops;
-  $('#stops-empty').textContent = stops.length ? '' : '更新車輛位置時會一併查詢站牌及預估到站。';
+  $('#stops-empty').textContent = stops.length ? '' : stopLoadFailed ? '暫時無法載入站序，可從下方開啟官方查詢。'
+    : lastLive ? '這個方向暫無站牌資料。' : '正在載入站序與到站時間…';
   initMap();
   layers?.clearLayers();
   const markerByStop = new Map();
@@ -400,7 +419,7 @@ function scrollToImminent(target) {
 }
 
 function fresh(vehicle) {
-  const time = Date.parse(vehicle.GPSTime || vehicle.UpdateTime);
+  const time = vehicle.ReceivedAt ?? Date.parse(vehicle.GPSTime || vehicle.UpdateTime);
   const age = Date.now() - time;
   return age >= -60_000 && age <= 5 * 60_000 && vehicle.BusStatus !== 99;
 }
@@ -483,7 +502,9 @@ function renderVehicles(reframe = false) {
   if (bounds?.isValid()) allBounds.extend(bounds);
   for (const vehicle of active) {
     const position = point(vehicle.BusPosition);
-    const time = timeLabel(vehicle.GPSTime || vehicle.UpdateTime);
+    const gpsTime = timeLabel(vehicle.GPSTime || vehicle.UpdateTime);
+    const receivedAt = timeLabel(vehicle.ReceivedAt);
+    const timestamp = gpsTime ? 'GPS ' + gpsTime : receivedAt ? '資料取得於 ' + receivedAt : '';
     const following = nearest?.vehicle === vehicle;
     const size = following ? 42 : 32;
     allBounds.extend(position);
@@ -491,7 +512,7 @@ function renderVehicles(reframe = false) {
       title: (following ? '最近車輛 ' : '車輛 ') + (vehicle.PlateNumb || selected.code),
       zIndexOffset: following ? 1000 : 0,
       icon: L.divIcon({html: busIcon, className: 'bus-pin' + (following ? ' nearest' : ''), iconSize: [size, size], iconAnchor: [size / 2, size / 2]}),
-    }).addTo(vehicleLayer).bindPopup(make('div', [selected.code, vehicle.PlateNumb, time && 'GPS ' + time].filter(Boolean).join(' · ')));
+    }).addTo(vehicleLayer).bindPopup(make('div', [selected.code, vehicle.PlateNumb, timestamp].filter(Boolean).join(' · ')));
   }
   if (nearest) {
     map.setView(nearest.position, Math.max(16, map.getZoom()), {animate: false});
@@ -512,7 +533,7 @@ function trackingVisible() {
 
 function liveRateLimited(fixes) {
   const status = fixes.reason?.status;
-  return status === 429 || status === 403;
+  return [401, 403, 429].includes(status);
 }
 
 function syncVehicleRefresh() {
@@ -646,6 +667,7 @@ function select(route, {scroll = false, autoUpdate = true, initialDirection = 0,
   ++detailVersion;
   lastLive = null;
   stopGroups = [];
+  stopLoadFailed = false;
   routeShapes = [];
   vehicles = [];
   estimates = [];
@@ -671,7 +693,7 @@ async function refreshLive(vehiclesOnly = false) {
   control.disabled = true;
   $('#live-note').textContent = '正在更新公車資料…';
   if (vehiclesOnly) {
-    const refreshEta = requestStartedAt - etaRequestedAt >= (route.type === 'city' ? 30_000 : 90_000);
+    const refreshEta = requestStartedAt - etaRequestedAt >= (route.type === 'city' || route.cityId ? 30_000 : 90_000);
     if (refreshEta) etaRequestedAt = requestStartedAt;
     const [fixes, eta] = refreshEta ? await loadLive(route) : await Promise.allSettled([loadVehicles(route)]);
     if (version !== detailVersion) return;
@@ -693,6 +715,7 @@ async function refreshLive(vehiclesOnly = false) {
     ]);
     if (version !== detailVersion) return;
     if (stops.status === 'fulfilled') stopGroups = stops.value;
+    stopLoadFailed = stops.status === 'rejected' && !stopGroups.length;
     estimates = eta.status === 'fulfilled' ? eta.value : [];
     if (estimates.length) estimateTime = Date.now();
     const detailFailures = Number(stops.status === 'rejected') + Number(eta.status === 'rejected');
@@ -717,16 +740,15 @@ function updateLiveNote(active) {
   if (!lastLive) return;
   const {fixes, failed, time} = lastLive;
   if (liveRateLimited(fixes)) {
-    $('#live-note').textContent = selected.type === 'city' && estimates.length
+    $('#live-note').textContent = estimates.length
       ? '車輛 GPS 暫時無法更新，站序與到站預估仍可查看。'
       : 'TDX 暫時限制車輛定位查詢，可稍後更新或使用下方官方查詢。';
   } else if (failed === 3) {
     $('#live-note').textContent = '目前無法連線至 TDX 或訪客額度已用完，請使用下方官方查詢。';
   } else {
-    const info = fixes.status === 'fulfilled' ? (active ? '本方向有 ' + active + ' 輛車回報' : '本方向暫無近 5 分鐘 GPS 回報') : '車輛位置暫時無法取得';
+    const info = fixes.status === 'fulfilled' ? (active ? '本方向有 ' + active + ' 輛車回報' : '本方向暫無車輛位置') : '車輛位置暫時無法取得';
     $('#live-note').textContent = info + ' · 查詢於 ' + time + (failed ? ' · 部分資料載入失敗' : '');
   }
-  if (!displayedStops()) $('#stops-empty').textContent = '這個方向暫無站牌資料。';
 }
 
 async function refreshCatalog(retry = false) {
@@ -744,10 +766,7 @@ async function refreshCatalog(retry = false) {
       catalogCache[type] = {routes, updated: Date.now()};
       catalogFailures.delete(type);
       try { localStorage.setItem(catalogStorageKey, JSON.stringify(catalogCache)); } catch { /* Keep the current tab usable. */ }
-      catalog = catalogRoutes();
-      selected = catalog.find(route => route.key === selected?.key) ?? selected;
-      favorites = favorites.map(saved => catalog.find(route => route.key === saved.key) ?? saved);
-      if (vehiclePageVisible()) renderDetail();
+      updateCatalog();
     } catch {
       catalogFailures.add(type);
     }
@@ -800,8 +819,8 @@ async function showNearbyArrivals(station, quiet = false) {
   }
   for (const [index, feed] of feeds.entries()) {
     if (feed.status !== 'fulfilled') continue;
-    const type = types[index];
     for (const row of feed.value) {
+      const type = row.RouteType ?? types[index];
       const code = textName(row.RouteName) || catalog.find(route => route.uid && route.uid === row.RouteUID)?.code;
       if (!code) continue;
       const key = type + ':' + code;
@@ -1008,6 +1027,11 @@ $('#station-search-form').onsubmit = event => {
 $('#traffic-search').oninput = renderTraffic;
 $('#official-traffic').href = sources.traffic;
 renderList();
+loadMunicipalCoachCatalog().then(routes => {
+  municipalCoachRoutes = routes;
+  updateCatalog();
+  renderList();
+}).catch(() => {});
 refreshCatalog();
 window.addEventListener('load', () => {
   if (window.L) {

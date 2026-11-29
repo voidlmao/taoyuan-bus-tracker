@@ -1,4 +1,4 @@
-import {cityCatalog, cityRouteDetail, cityStopGroups, cityRouteArrivals} from './city-feed.js?v=1';
+import {cityCatalog, cityRouteDetail, cityStopGroups, cityRouteArrivals, cityRouteShapes, cityRouteVehicles} from './city-feed.js?v=2';
 export const sources = {
   city: 'https://tao.ibus.lhy.com.tw/ibusWeb/v0/',
   coach: 'https://www.taiwanbus.tw/',
@@ -24,6 +24,10 @@ const scope = {city: 'City/Taoyuan', coach: 'InterCity'};
 const worker = ''; // Optional deployed API origin. See README.md.
 const cache = new Map();
 
+export async function loadMunicipalCoachCatalog() {
+  return (await cityCatalog()).filter(route => route.type === 'coach' && taoyuan.test(normalize(route.title)));
+}
+
 async function json(url, signal) {
   const response = await fetch(url, {signal, headers: {Accept: 'application/json'}});
   if (!response.ok) throw Object.assign(new Error('HTTP ' + response.status), {status: response.status});
@@ -43,7 +47,7 @@ function bus(kind, type, query, timeout = 10_000) {
 
 export async function loadCatalog(type) {
   if (type === 'city') {
-    try { return await cityCatalog(); } catch { /* Try TDX when the municipal catalog is unavailable. */ }
+    try { return (await cityCatalog()).filter(route => route.type === type); } catch { /* Try TDX when the municipal catalog is unavailable. */ }
   }
   const rows = await bus('Route', type, {'$select': 'RouteUID,RouteName,DepartureStopNameZh,DestinationStopNameZh,Operators'});
   return rows.map(row => {
@@ -62,9 +66,7 @@ export function routeQuery(route) {
 }
 
 export async function loadStops(route) {
-  if (route.type === 'city') {
-    try { return cityStopGroups(await cityRouteDetail(route)); } catch { /* Fall back to the TDX stop sequence. */ }
-  }
+  try { return cityStopGroups(await cityRouteDetail(route)); } catch { /* Fall back to the TDX stop sequence. */ }
   const previous = cache.get(route.key);
   if (previous && Date.now() - previous.at < 30 * 60_000) return previous.rows;
   const rows = (await bus('StopOfRoute', route.type, routeQuery(route))).filter(row => normalize(textName(row.RouteName)) === normalize(route.code) || (route.uid && row.RouteUID === route.uid));
@@ -75,11 +77,12 @@ export async function loadStops(route) {
 let vehicleRetryAt = 0;
 let vehicleLimitError;
 export async function loadVehicles(route) {
+  try { return cityRouteVehicles(await cityRouteDetail(route)); } catch { /* Try the TDX vehicle feed. */ }
   if (Date.now() < vehicleRetryAt) throw vehicleLimitError;
   try {
     return await bus('RealTimeByFrequency', route.type, routeQuery(route));
   } catch (error) {
-    if (error.status === 429 || error.status === 403) {
+    if ([401, 403, 429].includes(error.status)) {
       vehicleLimitError = error;
       vehicleRetryAt = Date.now() + 5 * 60_000;
     }
@@ -88,9 +91,7 @@ export async function loadVehicles(route) {
 }
 
 async function loadRouteArrivals(route) {
-  if (route.type === 'city') {
-    try { return cityRouteArrivals(await cityRouteDetail(route)); } catch { /* Use the TDX ETA feed if available. */ }
-  }
+  try { return cityRouteArrivals(await cityRouteDetail(route)); } catch { /* Use the TDX ETA feed if available. */ }
   return bus('EstimatedTimeOfArrival', route.type, routeQuery(route));
 }
 
@@ -152,6 +153,13 @@ export async function loadTraffic() {
 const shapeCache = new Map();
 export async function loadShapes(route) {
   if (shapeCache.has(route.key)) return shapeCache.get(route.key);
+  try {
+    const municipal = cityRouteShapes(await cityRouteDetail(route)).filter(row => shapeLines(row.Geometry).length);
+    if (municipal.length) {
+      shapeCache.set(route.key, municipal);
+      return municipal;
+    }
+  } catch { /* Try TDX if the municipal route shape is unavailable. */ }
   const rows = await bus('Shape', route.type, routeQuery(route));
   shapeCache.set(route.key, rows);
   return rows;

@@ -1,10 +1,10 @@
 export const ENDPOINT='https://ebus.tycg.gov.tw/ebus/graphql';
 export const QUERIES={
- routeList:`query($lang:String!){routes(lang:$lang){edges{node{id name departure destination description}}}}`,
- routeDetail:`query($id:Int!,$lang:String!){route(xno:$id,lang:$lang){id name departure destination stations{edges{goBack orderNo node{id name lat lon}}}estimateTimes{edges{node{id goBack comeTime isSuspended isConstruction isEvent isOperationDay etas{etaTime isLast}}}}}}`,
+ routeList:`query($lang:String!){routes(lang:$lang){edges{node{id name departure destination opType}}}}`,
+ routeDetail:`query($id:Int!,$lang:String!){route(xno:$id,lang:$lang){id name departure destination opType routePoint{go back} stations{edges{goBack orderNo node{id name lat lon}}} buses{edges{goBack node{id lat lon dutyStatus}}} estimateTimes{edges{node{id goBack comeTime isSuspended isConstruction isEvent isOperationDay etas{etaTime isLast}}}}}}`,
  nearby:`query($location:NearStationInput!,$lang:String!){nearStations(location:$location,lang:$lang){edges{node{id name lat lon}}}}`,
  search:`query($name:String!,$lang:String!){stationsByName(name:$name,lang:$lang){edges{node{id name lat lon}}}}`,
- routes:`query($ids:[Int!]!,$lang:String!){stations(ids:$ids,lang:$lang){edges{node{id ... on Station{routes{edges{goBack node{id name departure destination}}}}}}}}`,
+ routes:`query($ids:[Int!]!,$lang:String!){stations(ids:$ids,lang:$lang){edges{node{id ... on Station{routes{edges{goBack node{id name departure destination opType}}}}}}}}`,
  estimates:`query($targets:[EstimateStationInput!]!){stationEstimates(targets:$targets){edges{node{id goBack comeTime isSuspended isConstruction isEvent isOperationDay etas{etaTime isLast}}}}}`
 };
 export async function query(query,variables,signal){
