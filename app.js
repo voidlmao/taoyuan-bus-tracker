@@ -268,7 +268,14 @@ async function loadBasemap(leafletMap) {
     const style = await response.json();
     style.layers = style.layers.filter(layer => layer.type !== 'symbol');
     leafletMap.createPane('vector-basemap').style.zIndex = '190';
-    vector = L.maplibreGL({
+    const BasemapLayer = L.MaplibreGL.extend({
+      onRemove(leafletMap) {
+        // The bridge can fail before it creates a renderer. Let Leaflet detach its listeners.
+        if (this.getMaplibreMap()) L.MaplibreGL.prototype.onRemove.call(this, leafletMap);
+        else this.getContainer()?.remove();
+      },
+    });
+    vector = new BasemapLayer({
       style,
       pane: 'vector-basemap',
       interactive: false,
