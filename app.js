@@ -1026,7 +1026,8 @@ $('#station-search-form').onsubmit = event => {
 };
 $('#traffic-search').oninput = renderTraffic;
 $('#official-traffic').href = sources.traffic;
-renderList();
+if (favorites.length) setPage('favorites');
+else renderList();
 loadMunicipalCoachCatalog().then(routes => {
   municipalCoachRoutes = routes;
   updateCatalog();
