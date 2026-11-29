@@ -24,3 +24,22 @@
 }
 .bus-pin img{width:66%;height:66%;pointer-events:none}
 .bus-pin.nearest img{width:74%;height:74%}
+.route-timeline{background:#f5faf7;border-top:1px solid #cdded6}
+.route-timeline summary{cursor:pointer;padding:12px 20px;color:#173e33;font-weight:750}
+.route-timeline summary strong{float:right;background:#d9eee4;border-radius:8px;padding:1px 9px;color:#185846}
+.route-timeline .directions{margin:0 14px 7px;padding:3px;background:#e5f1eb;border-radius:10px}
+.route-timeline .directions button{flex:1;min-width:0;white-space:normal}
+.route-timeline .stops{padding-top:3px}
+.route-timeline .stops ol{max-height:min(50vh,390px);overflow:auto}
+.route-timeline .timeline-stop{display:grid;grid-template-columns:85px 1fr minmax(23px,auto);gap:8px;min-height:51px;padding:5px 3px 5px 0;border-bottom:1px solid #dce8e1}
+.timeline-eta{justify-self:start;border:1px solid #c1d7cb;border-radius:7px;padding:3px 6px;font-size:12px;color:#284d41;font-variant-numeric:tabular-nums}
+.timeline-eta.due{background:#d0ecdc;border-color:#80ba9f;color:#144d35;font-weight:750}
+.timeline-stop .stop-name{text-align:left;line-height:1.28}
+.timeline-stop.chosen{background:#def0e8}
+.timeline-position{align-self:stretch;display:flex;align-items:center;justify-content:flex-end;position:relative;min-height:38px;padding-right:22px;text-align:right;color:#194c3a;font-size:11px;font-weight:750}
+.timeline-position::before{content:"";position:absolute;top:-7px;bottom:-7px;right:7px;width:2px;background:#bfd5cc}
+.timeline-position::after{content:"";position:absolute;right:3px;top:50%;width:10px;height:10px;transform:translateY(-50%);border-radius:50%;background:#91b3a5}
+.timeline-position.has-vehicle::after{width:14px;height:14px;right:1px;background:#16815c;outline:2px solid #d2eee0}
+.timeline-note{color:#415b50;font-size:12px;margin:2px 0 5px}
+.nearby-route{text-align:left;text-decoration:underline;text-underline-offset:3px}
+@media(max-width:420px){.route-timeline .timeline-stop{grid-template-columns:76px 1fr minmax(18px,auto);gap:6px}.timeline-position{max-width:92px;overflow-wrap:anywhere}}

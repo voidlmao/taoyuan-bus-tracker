@@ -36,6 +36,9 @@ let nearbyVersion = 0;
 let vehicles = [];
 let estimates = [];
 let estimateTime = 0;
+let timelineStops = [];
+let chosenStop = null;
+let etaRequestedAt = 0;
 let map, layers, vehicleLayer, bounds;
 let followEnabled = true;
 let locationWatch = null;
@@ -249,12 +252,21 @@ function renderDetail(reframe = false) {
   $('#route-title').textContent = selected.code + '　' + selected.title;
   star($('#detail-star'), selected);
   $('#official').href = sources[selected.type];
-  $$('.directions button').forEach(button => button.setAttribute('aria-pressed', Number(button.dataset.direction) === direction));
+  $('#timeline-code').textContent = selected.code;
+  $$('.directions button').forEach(button => {
+    const which = Number(button.dataset.direction);
+    const routeStops = displayedStops(which)?.Stops;
+    const destination = (which === 0 ? selected.to : selected.from) || textName(routeStops?.at(-1)?.StopName);
+    const directionLabel = which === 0 ? '去程' : '回程';
+    button.textContent = destination && selected.from !== selected.to ? '往' + destination : directionLabel;
+    button.setAttribute('aria-pressed', which === direction);
+  });
   const group = displayedStops();
   const stops = [...(group?.Stops ?? [])].sort((a, b) => a.StopSequence - b.StopSequence);
   const focusSubroute = row => !group?.SubRouteUID || !row.SubRouteUID || row.SubRouteUID === group.SubRouteUID;
   const arrivals = new Map(estimates.filter(row => row.Direction === direction && focusSubroute(row)).map(row => [row.StopUID || row.StopID, row]));
   $('#stops-list').replaceChildren();
+  timelineStops = stops;
   $('#stops-empty').textContent = stops.length ? '' : '更新車輛位置時會一併查詢站牌及預估到站。';
   initMap();
   layers?.clearLayers();
@@ -313,12 +325,26 @@ function renderDetail(reframe = false) {
   $('#route-line-key .route-swatch').classList.toggle('is-approximate', approximate);
   $('#route-line-label').textContent = approximate ? '站間示意' : '行車路線';
   for (const stop of stops) {
-    const item = make('li');
-    const control = make('button', stop.StopSequence + '　' + (textName(stop.StopName) || stop.StopUID), 'stop-name');
+    const item = make('li', '', 'timeline-stop');
+    const name = textName(stop.StopName) || stop.StopUID;
+    const control = make('button', name, 'stop-name');
     const marker = markerByStop.get(stop);
+    const id = stop.StopUID || stop.StopID;
     control.disabled = !marker;
-    if (marker) control.onclick = () => { map.setView(marker.getLatLng(), 16); marker.openPopup(); };
-    item.append(control, make('span', etaLabel(arrivals.get(stop.StopUID || stop.StopID)), 'eta'));
+    if (marker) control.onclick = () => {
+      chosenStop = id;
+      followEnabled = false;
+      syncTracking();
+      for (const row of $('#stops-list').children) row.classList.toggle('chosen', row.dataset.stop === chosenStop);
+      map.setView(marker.getLatLng(), 16);
+      marker.openPopup();
+    };
+    item.dataset.stop = id || '';
+    item.classList.toggle('chosen', Boolean(id && chosenStop === id));
+    const eta = etaLabel(arrivals.get(id));
+    const badge = make('span', eta === '—' ? '暫無預估' : eta, 'timeline-eta');
+    badge.classList.toggle('due', eta === '即將到站');
+    item.append(badge, control, make('span', '', 'timeline-position'));
     $('#stops-list').append(item);
   }
   bounds = map && L.latLngBounds(coordinates);
@@ -332,8 +358,49 @@ function fresh(vehicle) {
   return age >= -60_000 && age <= 5 * 60_000 && vehicle.BusStatus !== 99;
 }
 
+function busSegment(position, stops) {
+  const lonScale = Math.cos(position[0] * Math.PI / 180) * 111_195;
+  const segments = [];
+  for (let index = 1; index < stops.length; index++) {
+    const a = point(stops[index - 1].StopPosition);
+    const b = point(stops[index].StopPosition);
+    if (!a || !b) continue;
+    const ax = (a[1] - position[1]) * lonScale, ay = (a[0] - position[0]) * 111_195;
+    const dx = (b[1] - a[1]) * lonScale, dy = (b[0] - a[0]) * 111_195;
+    const squared = dx * dx + dy * dy;
+    if (squared < 4) continue;
+    const progress = Math.max(0, Math.min(1, -(ax * dx + ay * dy) / squared));
+    const distance = Math.hypot(ax + dx * progress, ay + dy * progress);
+    if (distance <= 100) segments.push({index, distance});
+  }
+  segments.sort((a, b) => a.distance - b.distance);
+  const best = segments[0];
+  if (!best || segments.some(item => Math.abs(item.index - best.index) > 1 && item.distance - best.distance < 25)) return null;
+  return best.index;
+}
+
+function renderTimelineVehicles(vehicles) {
+  const segments = new Map();
+  const group = displayedStops();
+  for (const vehicle of vehicles) {
+    if (group?.SubRouteUID && vehicle.SubRouteUID && vehicle.SubRouteUID !== group.SubRouteUID) continue;
+    const index = busSegment(point(vehicle.BusPosition), timelineStops);
+    if (index === null) continue;
+    if (!segments.has(index)) segments.set(index, []);
+    segments.get(index).push(vehicle.PlateNumb || '公車');
+  }
+  $('#timeline-note').hidden = segments.size === 0;
+  $('#stops-list').querySelectorAll('.timeline-position').forEach((node, index) => {
+    const label = [...new Set(segments.get(index) ?? [])].join('、');
+    if (node.textContent !== label) node.textContent = label;
+    node.classList.toggle('has-vehicle', Boolean(label));
+    if (label) node.title = 'GPS 推估：上一站與本站之間';
+  });
+}
+
 function renderVehicles(reframe = false) {
-  const active = vehicles.filter(vehicle => vehicle.Direction === direction && fresh(vehicle) && point(vehicle.BusPosition));
+  const active = vehicles.filter(vehicle => (vehicle.Direction === direction || (direction === 0 && vehicle.Direction === 2)) && fresh(vehicle) && point(vehicle.BusPosition));
+  if (vehiclePageVisible()) renderTimelineVehicles(active);
   const status = $('#follow-note');
   const button = $('#follow');
   button.setAttribute('aria-pressed', followEnabled);
@@ -442,10 +509,12 @@ function syncTracking() {
   renderVehicles();
 }
 
-function select(route, {scroll = false, autoUpdate = true} = {}) {
+function select(route, {scroll = false, autoUpdate = true, initialDirection = 0, initialStop = null} = {}) {
   clearTimeout(refreshTimer);
   selected = route;
-  direction = 0;
+  direction = initialDirection;
+  chosenStop = initialStop;
+  etaRequestedAt = 0;
   ++detailVersion;
   lastLive = null;
   stopGroups = [];
@@ -471,10 +540,17 @@ async function refreshLive(vehiclesOnly = false) {
   control.disabled = true;
   $('#live-note').textContent = '向 TDX 查詢中…';
   if (vehiclesOnly) {
-    const [fixes] = await Promise.allSettled([loadVehicles(route)]);
+    const refreshEta = requestStartedAt - etaRequestedAt >= 90_000;
+    if (refreshEta) etaRequestedAt = requestStartedAt;
+    const [fixes, eta] = refreshEta ? await loadLive(route) : await Promise.allSettled([loadVehicles(route)]);
     if (version !== detailVersion) return;
-    applyVehicleResult(fixes, lastLive?.detailFailures ?? 0, false, requestStartedAt);
+    if (eta?.status === 'fulfilled') {
+      estimates = eta.value;
+      estimateTime = requestStartedAt;
+    }
+    applyVehicleResult(fixes, lastLive?.detailFailures ?? 0, eta?.status === 'fulfilled', requestStartedAt, false);
   } else {
+    etaRequestedAt = requestStartedAt;
     loadShapes(route).then(shapes => {
       if (version !== detailVersion) return;
       routeShapes = shapes;
@@ -495,7 +571,7 @@ async function refreshLive(vehiclesOnly = false) {
   syncVehicleRefresh();
 }
 
-function applyVehicleResult(fixes, detailFailures, fullRefresh, requestStartedAt) {
+function applyVehicleResult(fixes, detailFailures, fullRefresh, requestStartedAt, reframe = true) {
   vehicles = fixes.status === 'fulfilled' ? fixes.value : vehicles.filter(fresh);
   lastLive = {fixes, detailFailures, failed: detailFailures + Number(fixes.status === 'rejected'), time: timeLabel(new Date()), requestStartedAt};
   if (!fullRefresh && estimateTime && Date.now() - estimateTime > 3 * 60_000) {
@@ -503,7 +579,7 @@ function applyVehicleResult(fixes, detailFailures, fullRefresh, requestStartedAt
     estimateTime = 0;
     fullRefresh = true;
   }
-  updateLiveNote(fullRefresh ? renderDetail(true) : renderVehicles());
+  updateLiveNote(fullRefresh ? renderDetail(reframe) : renderVehicles());
 }
 
 function updateLiveNote(active) {
@@ -575,6 +651,7 @@ async function showNearbyArrivals(station) {
     station.platforms.filter(platform => platform.type === type).flatMap(platform => platform.stops))));
   if (version !== nearbyVersion) return;
   const services = new Map();
+  const etaSeconds = row => Number.isFinite(row?.EstimateTime) && row.EstimateTime >= 0 && (!row.StopStatus || row.StopStatus === 0) ? row.EstimateTime : Infinity;
   for (const platform of station.platforms) {
     for (const stop of platform.stops) {
       const code = textName(stop.RouteName) || catalog.find(route => route.uid && route.uid === stop.RouteUID)?.code;
@@ -591,10 +668,10 @@ async function showNearbyArrivals(station) {
       if (!services.has(key)) services.set(key, {code, type, times: new Map()});
       const times = services.get(key).times;
       const previous = times.get(row.Direction);
-      if (!previous || (row.EstimateTime ?? Infinity) < (previous.EstimateTime ?? Infinity)) times.set(row.Direction, row);
+      if (!previous || etaSeconds(row) < etaSeconds(previous)) times.set(row.Direction, row);
     }
   }
-  const timeOf = service => Math.min(...[...service.times.values()].map(row => row.EstimateTime ?? Infinity));
+  const timeOf = service => Math.min(...[...service.times.values()].map(etaSeconds));
   const ordered = [...services.values()].sort((a, b) => timeOf(a) - timeOf(b) || a.code.localeCompare(b.code, 'zh-TW', {numeric: true}));
   for (const service of ordered) {
     const route = catalog.find(item => item.type === service.type && item.code === service.code);
@@ -602,7 +679,16 @@ async function showNearbyArrivals(station) {
     const item = make('li');
     const details = [...service.times].sort(([a], [b]) => a - b).map(([which, row]) =>
       (which === 0 ? '去程 ' : which === 1 ? '回程 ' : '') + etaLabel(row)).join('／');
-    item.append(make('span', label), make('span', details || '暫無到站預估', 'eta'));
+    const routeButton = make('button', label, 'stop-name nearby-route');
+    routeButton.type = 'button';
+    routeButton.title = '查看公車即時位置';
+    routeButton.onclick = () => {
+      const soonest = [...service.times.values()].sort((a, b) => etaSeconds(a) - etaSeconds(b))[0];
+      const routeToShow = route ?? {type: service.type, code: service.code, key: service.type + ':' + service.code, title: names[service.type]};
+      setPage('routes');
+      select(routeToShow, {scroll: true, initialDirection: soonest?.Direction === 1 ? 1 : 0, initialStop: soonest?.StopUID || soonest?.StopID});
+    };
+    item.append(routeButton, make('span', details || '暫無到站預估', 'eta'));
     list.append(item);
   }
   const failed = feeds.some(feed => feed.status === 'rejected');
@@ -697,6 +783,7 @@ $$('.filters button').forEach(button => button.onclick = () => {
 });
 $$('.directions button').forEach(button => button.onclick = () => {
   direction = Number(button.dataset.direction);
+  chosenStop = null;
   updateLiveNote(renderDetail(true));
 });
 $('#search-form').onsubmit = event => event.preventDefault();

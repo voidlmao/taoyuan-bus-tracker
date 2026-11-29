@@ -7,13 +7,13 @@
   <meta name="description" content="查詢桃園市區公車、公路客運、即時車輛位置與道路路況，收藏常搭路線。">
   <title>桃園搭車｜公車與客運</title>
   <link rel="icon" href="./bus.svg">
-  <link rel="stylesheet" href="./style.css?v=5">
+  <link rel="stylesheet" href="./style.css?v=6">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
   <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
   <script defer src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script defer src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.0.22/leaflet-maplibre-gl.js"></script>
-  <script type="module" src="./app.js?v=10"></script>
+  <script type="module" src="./app.js?v=11"></script>
 </head>
 <body>
   <header class="top"><div class="wrap header">
@@ -53,7 +53,7 @@
           <div class="metadata" id="route-meta"></div>
           <div class="detail-title"><h2 id="route-title"></h2><button id="detail-star" class="star" type="button" aria-label="收藏路線">☆</button></div>
           <div class="detail-bar">
-            <div class="directions" aria-label="行車方向"><button data-direction="0" aria-pressed="true">去程</button><button data-direction="1" aria-pressed="false">回程</button></div>
+            
             <button id="live" class="primary" type="button">更新車輛位置</button>
           </div>
           <p id="live-note" class="note" role="status"></p>
@@ -64,7 +64,16 @@
         </div>
         <div id="map" class="map" role="region" aria-label="路線與車輛地圖"><div class="map-fallback">地圖載入中…</div></div>
         <div class="map-caption"><span id="basemap-error" hidden>底圖暫時無法顯示</span><span id="route-line-key" hidden><i class="route-swatch"></i> <span id="route-line-label"></span></span><span><i class="dot route-dot"></i> 站牌</span><span><i class="dot vehicle-dot"></i> 公車位置</span><button id="fit" class="text-button" type="button">查看全線</button></div>
-        <section class="stops"><h3>停靠站與預估到站</h3><ol id="stops-list"></ol><p id="stops-empty" class="note"></p><a id="official" target="_blank" rel="noopener">前往官方公車動態 ↗</a></section>
+        <details class="route-timeline" open>
+          <summary><span>站序與到站時間</span><strong id="timeline-code"></strong></summary>
+          <div class="directions" aria-label="行車方向"><button data-direction="0" aria-pressed="true">去程</button><button data-direction="1" aria-pressed="false">回程</button></div>
+          <div class="stops">
+            <p class="timeline-note" id="timeline-note" hidden>車牌顯示 GPS 推估的所在路段。</p>
+            <ol id="stops-list"></ol>
+            <p id="stops-empty" class="note"></p>
+            <a id="official" target="_blank" rel="noopener">前往官方公車動態 ↗</a>
+          </div>
+        </details>
       </article>
     </section>
     <section id="nearby-panel" class="card" hidden>
