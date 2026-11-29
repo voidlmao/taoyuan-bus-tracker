@@ -1,5 +1,5 @@
 import {citySnapshot} from './city-routes.js?v=1';
-import {sources, defaults, names, normalize, textName, loadCatalog, loadStops, loadLive, loadVehicles, point, timeLabel, etaLabel, loadTraffic} from './data.js?v=3';
+import {sources, defaults, names, normalize, textName, loadCatalog, loadStops, loadLive, loadVehicles, point, timeLabel, etaLabel, loadTraffic, loadShapes, shapeLines, distanceMeters, loadStations, loadStationArrivals} from './data.js?v=4';
 
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
@@ -29,6 +29,10 @@ let filter = 'all';
 let selected = catalog[0];
 let direction = 0;
 let stopGroups = [];
+let routeShapes = [];
+let nearbyLoaded = false;
+let nearbyStation = null;
+let nearbyVersion = 0;
 let vehicles = [];
 let estimates = [];
 let estimateTime = 0;
@@ -155,13 +159,16 @@ function setPage(value) {
     else button.removeAttribute('aria-current');
   });
   const traffic = page === 'traffic';
-  $('#transit').hidden = traffic;
+  const nearby = page === 'nearby';
+  $('#nearby-panel').hidden = !nearby;
+  $('#transit').hidden = traffic || nearby;
   $('#traffic-panel').hidden = !traffic;
-  $('#title').textContent = traffic ? '即時路況' : '桃園公車與客運';
-  $('#subtitle').textContent = traffic ? '查看桃園道路車速與公車營運異動。' : '查路線、看車到哪了，收藏每天搭的那一班。';
+  $('#title').textContent = nearby ? '附近站牌' : traffic ? '即時路況' : '桃園公車與客運';
+  $('#subtitle').textContent = nearby ? '看看附近哪一站有車快到了。' : traffic ? '查看桃園道路車速與公車營運異動。' : '查路線、看車到哪了，收藏每天搭的那一班。';
   $('#list-title').textContent = page === 'favorites' ? '我的最愛' : '找路線';
   if (traffic && !trafficLoaded && !$('#traffic-refresh').disabled) refreshTraffic();
-  if (!traffic) {
+  if (nearby && !nearbyLoaded) refreshNearby();
+  if (!traffic && !nearby) {
     map?.invalidateSize();
     if (page === 'favorites' && favorites.length && !favorites.some(route => route.key === selected.key)) select(favorites[0]);
     else renderList();
@@ -174,8 +181,8 @@ function initMap() {
   if (map || !window.L) return;
   $('#map').replaceChildren();
   map = L.map('map', {scrollWheelZoom: false}).setView(taoyuanCenter, 12);
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+  L.tileLayer('https://basemaps.cartocdn.com/light_nolabels/{z}/{x}/{y}.png', {
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &middot; &copy; <a href="https://carto.com/attribution/">CARTO</a>',
     maxZoom: 19,
   }).addTo(map);
   layers = L.layerGroup().addTo(map);
@@ -188,8 +195,8 @@ function fitMap(reset = false) {
   else if (reset) map.setView(taoyuanCenter, 12);
 }
 
-function displayedStops() {
-  const groups = stopGroups.filter(group => group.Direction === direction);
+function displayedStops(which = direction) {
+  const groups = stopGroups.filter(group => group.Direction === which || (which === 0 && group.Direction === 2));
   const name = normalize(selected.code);
   return groups.find(group => normalize(textName(group.SubRouteName)) === name) ?? groups[0];
 }
@@ -204,28 +211,74 @@ function renderDetail(reframe = false) {
   const stops = [...(group?.Stops ?? [])].sort((a, b) => a.StopSequence - b.StopSequence);
   const focusSubroute = row => !group?.SubRouteUID || !row.SubRouteUID || row.SubRouteUID === group.SubRouteUID;
   const arrivals = new Map(estimates.filter(row => row.Direction === direction && focusSubroute(row)).map(row => [row.StopUID || row.StopID, row]));
-  const markers = [];
   $('#stops-list').replaceChildren();
   $('#stops-empty').textContent = stops.length ? '' : '更新車輛位置時會一併查詢站牌及預估到站。';
   initMap();
   layers?.clearLayers();
-  for (const stop of stops) {
-    const position = point(stop.StopPosition);
-    const name = textName(stop.StopName) || stop.StopUID;
-    const item = make('li');
-    const control = make('button', stop.StopSequence + '　' + name, 'stop-name');
-    const row = arrivals.get(stop.StopUID || stop.StopID);
-    item.append(control, make('span', etaLabel(row), 'eta'));
-    $('#stops-list').append(item);
-    const marker = position && map && L.circleMarker(position, {radius: 5, color: '#fff', weight: 2, fillColor: '#278255', fillOpacity: 1}).addTo(layers);
-    control.disabled = !marker;
-    if (marker) {
-      markers.push(position);
-      marker.bindPopup(make('div', name));
-      control.onclick = () => { map.setView(position, 16); marker.openPopup(); };
+  const markerByStop = new Map();
+  const coordinates = [];
+  let approximate = false;
+  let lines = [];
+  if (map) {
+    lines = routeShapes.filter(row => row.Direction === direction || (direction === 0 && row.Direction === 2) || row.Direction == null)
+      .filter(row => focusSubroute(row)).flatMap(row => shapeLines(row.Geometry));
+    if (!lines.length) {
+      const ordered = stops.map(stop => point(stop.StopPosition)).filter(Boolean);
+      if (ordered.length > 1) {
+        lines = [ordered];
+        approximate = true;
+      }
+    }
+    for (const line of lines) {
+      L.polyline(line, {color: '#fff', weight: 8, opacity: 0.9, interactive: false}).addTo(layers);
+      L.polyline(line, {color: '#167351', weight: 5, dashArray: approximate ? '7 8' : null, interactive: false}).addTo(layers);
+      coordinates.push(...line);
+    }
+
+    const groups = [];
+    const other = displayedStops(1 - direction)?.Stops ?? [];
+    for (const [which, list] of [[direction, stops], [1 - direction, other]]) {
+      for (const stop of list) {
+        const position = point(stop.StopPosition);
+        if (!position) continue;
+        const name = textName(stop.StopName) || stop.StopUID;
+        const key = normalize(name);
+        const existing = groups.filter(item => item.key === key && item.entries.every(entry => entry.which !== which))
+          .map(item => ({item, distance: distanceMeters(item.position, position)}))
+          .filter(item => item.distance <= 80).sort((a, b) => a.distance - b.distance)[0]?.item;
+        const entry = {stop, which};
+        if (existing) existing.entries.push(entry);
+        else groups.push({position, name, key, entries: [entry]});
+      }
+    }
+    for (const item of groups) {
+      const selectedSide = item.entries.some(entry => entry.which === direction);
+      const marker = L.circleMarker(item.position, {radius: selectedSide ? 5 : 4, color: '#fff', weight: 2,
+        fillColor: selectedSide ? '#167351' : '#657873', fillOpacity: 1}).addTo(layers);
+      const popup = make('div', '', 'map-stop-popup');
+      popup.append(make('strong', item.name));
+      for (const {which, stop} of item.entries) {
+        const eta = estimates.find(row => row.Direction === which && (row.StopUID || row.StopID) === (stop.StopUID || stop.StopID));
+        popup.append(make('p', (which === 0 ? '去程' : '回程') + ' · ' + etaLabel(eta)));
+        markerByStop.set(stop, marker);
+      }
+      marker.bindPopup(popup);
+      if (selectedSide) coordinates.push(item.position);
     }
   }
-  bounds = map && L.latLngBounds(markers);
+  $('#route-line-key').hidden = !lines.length;
+  $('#route-line-key .route-swatch').classList.toggle('is-approximate', approximate);
+  $('#route-line-label').textContent = approximate ? '站間示意' : '行車路線';
+  for (const stop of stops) {
+    const item = make('li');
+    const control = make('button', stop.StopSequence + '　' + (textName(stop.StopName) || stop.StopUID), 'stop-name');
+    const marker = markerByStop.get(stop);
+    control.disabled = !marker;
+    if (marker) control.onclick = () => { map.setView(marker.getLatLng(), 16); marker.openPopup(); };
+    item.append(control, make('span', etaLabel(arrivals.get(stop.StopUID || stop.StopID)), 'eta'));
+    $('#stops-list').append(item);
+  }
+  bounds = map && L.latLngBounds(coordinates);
   const active = renderVehicles(reframe);
   return active;
 }
@@ -245,7 +298,7 @@ function renderVehicles(reframe = false) {
     const message = !followEnabled ? '已暫停自動追蹤。' : location && !map ? '已定位，地圖尚未載入。' : locationNote;
     if (status.textContent !== message) status.textContent = message;
   }
-  if (!map || page === 'traffic') return active.length;
+  if (!map || ['traffic', 'nearby'].includes(page)) return active.length;
 
   const canFollow = followEnabled && location;
   const nearest = canFollow ? active.reduce((best, vehicle) => {
@@ -253,6 +306,11 @@ function renderVehicles(reframe = false) {
     const distance = map.distance(location, position);
     return !best || distance < best.distance ? {vehicle, position, distance} : best;
   }, null) : null;
+  const panel = $('#map');
+  if (panel.classList.contains('is-tracking') !== Boolean(nearest)) {
+    panel.classList.toggle('is-tracking', Boolean(nearest));
+    map.invalidateSize({pan: false});
+  }
   vehicleLayer.clearLayers();
   if (canFollow) {
     L.circleMarker(location, {radius: 8, color: '#fff', weight: 2, fillColor: '#2563eb', fillOpacity: 1})
@@ -270,7 +328,7 @@ function renderVehicles(reframe = false) {
     const position = point(vehicle.BusPosition);
     const time = timeLabel(vehicle.GPSTime || vehicle.UpdateTime);
     const following = nearest?.vehicle === vehicle;
-    const size = following ? 33 : 27;
+    const size = following ? 42 : 32;
     allBounds.extend(position);
     L.marker(position, {
       title: (following ? '最近車輛 ' : '車輛 ') + (vehicle.PlateNumb || selected.code),
@@ -279,7 +337,7 @@ function renderVehicles(reframe = false) {
     }).addTo(vehicleLayer).bindPopup(make('div', [selected.code, vehicle.PlateNumb, time && 'GPS ' + time].filter(Boolean).join(' · ')));
   }
   if (nearest) {
-    map.setView(nearest.position, Math.max(14, map.getZoom()), {animate: false});
+    map.setView(nearest.position, Math.max(16, map.getZoom()), {animate: false});
   } else if (reframe) {
     if (allBounds.isValid()) map.fitBounds(allBounds, {padding: [24, 24], maxZoom: 15});
     else fitMap(true);
@@ -288,7 +346,7 @@ function renderVehicles(reframe = false) {
 }
 
 function vehiclePageVisible() {
-  return page !== 'traffic' && !document.hidden;
+  return page !== 'traffic' && page !== 'nearby' && !document.hidden;
 }
 
 function trackingVisible() {
@@ -348,6 +406,7 @@ function select(route, {scroll = false, autoUpdate = true} = {}) {
   ++detailVersion;
   lastLive = null;
   stopGroups = [];
+  routeShapes = [];
   vehicles = [];
   estimates = [];
   estimateTime = 0;
@@ -373,6 +432,11 @@ async function refreshLive(vehiclesOnly = false) {
     if (version !== detailVersion) return;
     applyVehicleResult(fixes, lastLive?.detailFailures ?? 0, false, requestStartedAt);
   } else {
+    loadShapes(route).then(shapes => {
+      if (version !== detailVersion) return;
+      routeShapes = shapes;
+      if (vehiclePageVisible() && !control.disabled) renderDetail(true);
+    }).catch(() => {});
     const [[stops], [fixes, eta]] = await Promise.all([
       Promise.allSettled([loadStops(route)]),
       loadLive(route),
@@ -439,6 +503,113 @@ async function refreshCatalog(retry = false) {
   }));
   loadingCatalog = false;
   renderList();
+}
+
+function renderNearbyStations(stations, active) {
+  const list = $('#nearby-stations');
+  list.replaceChildren();
+  for (const station of stations) {
+    const button = make('button', station.name + ' · ' + Math.round(station.distance) + ' 公尺');
+    button.type = 'button';
+    button.setAttribute('aria-pressed', station === active);
+    button.onclick = () => {
+      renderNearbyStations(stations, station);
+      showNearbyArrivals(station);
+    };
+    list.append(button);
+  }
+}
+
+async function showNearbyArrivals(station) {
+  nearbyStation = station;
+  const version = ++nearbyVersion;
+  const list = $('#nearby-arrivals');
+  list.replaceChildren();
+  const note = $('#nearby-arrivals-note');
+  note.textContent = '正在查詢 ' + station.name + '…';
+  const types = Object.keys(names).filter(type => station.platforms.some(platform => platform.type === type));
+  const feeds = await Promise.allSettled(types.map(type => loadStationArrivals(type,
+    station.platforms.filter(platform => platform.type === type).flatMap(platform => platform.stops))));
+  if (version !== nearbyVersion) return;
+  const services = new Map();
+  for (const platform of station.platforms) {
+    for (const stop of platform.stops) {
+      const code = textName(stop.RouteName) || catalog.find(route => route.uid && route.uid === stop.RouteUID)?.code;
+      if (code) services.set(platform.type + ':' + code, {code, type: platform.type, times: new Map()});
+    }
+  }
+  for (const [index, feed] of feeds.entries()) {
+    if (feed.status !== 'fulfilled') continue;
+    const type = types[index];
+    for (const row of feed.value) {
+      const code = textName(row.RouteName) || catalog.find(route => route.uid && route.uid === row.RouteUID)?.code;
+      if (!code) continue;
+      const key = type + ':' + code;
+      if (!services.has(key)) services.set(key, {code, type, times: new Map()});
+      const times = services.get(key).times;
+      const previous = times.get(row.Direction);
+      if (!previous || (row.EstimateTime ?? Infinity) < (previous.EstimateTime ?? Infinity)) times.set(row.Direction, row);
+    }
+  }
+  const timeOf = service => Math.min(...[...service.times.values()].map(row => row.EstimateTime ?? Infinity));
+  const ordered = [...services.values()].sort((a, b) => timeOf(a) - timeOf(b) || a.code.localeCompare(b.code, 'zh-TW', {numeric: true}));
+  for (const service of ordered) {
+    const route = catalog.find(item => item.type === service.type && item.code === service.code);
+    const label = [service.code, route?.title || names[service.type]].join('　');
+    const item = make('li');
+    const details = [...service.times].sort(([a], [b]) => a - b).map(([which, row]) =>
+      (which === 0 ? '去程 ' : which === 1 ? '回程 ' : '') + etaLabel(row)).join('／');
+    item.append(make('span', label), make('span', details || '暫無到站預估', 'eta'));
+    list.append(item);
+  }
+  const failed = feeds.some(feed => feed.status === 'rejected');
+  note.textContent = station.name + ' · ' + (ordered.length ? ordered.length + ' 條停靠路線' : '暫無停靠路線資料') +
+    (failed ? ' · 部分即時預估無法取得' : '');
+}
+
+async function refreshNearby() {
+  const control = $('#nearby-refresh');
+  if (control.disabled) return;
+  const note = $('#nearby-note');
+  if (!navigator.geolocation) {
+    note.textContent = '此瀏覽器無法提供位置。';
+    return;
+  }
+  control.disabled = true;
+  note.textContent = '正在定位並尋找附近站牌…';
+  try {
+    const current = location ?? await new Promise((resolve, reject) => {
+      navigator.geolocation.getCurrentPosition(({coords}) => resolve([coords.latitude, coords.longitude]), reject,
+        {enableHighAccuracy: true, timeout: 12000, maximumAge: 30000});
+    });
+    const types = Object.keys(names);
+    const results = await Promise.allSettled(types.map(loadStations));
+    const stops = results.flatMap((feed, index) => feed.status === 'fulfilled' ? feed.value.map(station => {
+      const position = point(station.StationPosition);
+      return position && {position, name: textName(station.StationName), type: types[index], stops: station.Stops ?? [], distance: distanceMeters(current, position)};
+    }).filter(item => item?.name && item.distance <= 3000) : []);
+    const stations = [];
+    stops.sort((a, b) => a.distance - b.distance);
+    for (const platform of stops) {
+      const same = stations.find(station => normalize(station.name) === normalize(platform.name) && distanceMeters(station.position, platform.position) <= 80);
+      if (same) same.platforms.push(platform);
+      else stations.push({...platform, platforms: [platform]});
+    }
+    if (!stations.length) {
+      note.textContent = results.some(result => result.status === 'rejected') ? '站牌來源暫時無法完整讀取，請稍後再試。' : '3 公里內沒有找到站牌。';
+      return;
+    }
+    nearbyLoaded = true;
+    const closest = stations.slice(0, 5);
+    const active = closest.find(station => station.name === nearbyStation?.name && distanceMeters(station.position, nearbyStation.position) <= 80) ?? closest[0];
+    note.textContent = '距離依直線計算' + (results.some(result => result.status === 'rejected') ? ' · 部分站牌來源暫時無法讀取。' : '。');
+    renderNearbyStations(closest, active);
+    await showNearbyArrivals(active);
+  } catch (error) {
+    note.textContent = error?.code === 1 ? '請允許網站取用位置，再更新附近站牌。' : '暫時無法取得位置，請稍後再試。';
+  } finally {
+    control.disabled = false;
+  }
 }
 
 function renderTraffic() {
@@ -514,6 +685,7 @@ $('#fit').onclick = () => {
   renderDetail(true);
 };
 $('#traffic-refresh').onclick = refreshTraffic;
+$('#nearby-refresh').onclick = refreshNearby;
 $('#traffic-search').oninput = renderTraffic;
 $('#official-traffic').href = sources.traffic;
 select(selected, {autoUpdate: false});

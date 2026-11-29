@@ -9,3 +9,16 @@
 .follow-button{background:#f5f8f1;border:1px solid #c7d7c4;border-radius:8px;color:var(--green);font-weight:740;padding:5px 9px}
 .follow-button[aria-pressed=true]{background:#e5eed9}
 .bus-pin.nearest{background:#205740;box-shadow:0 0 0 3px #accd8a,0 2px 6px #26382075}
+.map{height:clamp(350px,54vh,570px);background:#edf0ed}
+.map.is-tracking{height:clamp(410px,70vh,740px)}
+.route-swatch{display:inline-block;width:19px;border-top:4px solid #167351;vertical-align:middle}
+.route-swatch.is-approximate{border-top-style:dashed}
+.bus-pin{font-size:15px}
+#nearby-refresh{margin-top:12px}
+#nearby-stations button{white-space:normal}
+#nearby-arrivals .eta{padding-left:8px;text-align:right}
+@media(max-width:735px){
+  .map{height:clamp(325px,53svh,500px)}
+  .map.is-tracking{height:clamp(375px,68svh,640px)}
+  .header{flex-wrap:wrap}
+}

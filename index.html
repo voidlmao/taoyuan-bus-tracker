@@ -7,10 +7,10 @@
   <meta name="description" content="查詢桃園市區公車、公路客運、即時車輛位置與道路路況，收藏常搭路線。">
   <title>桃園搭車｜公車與客運</title>
   <link rel="icon" href="./bus.svg">
-  <link rel="stylesheet" href="./style.css?v=3">
+  <link rel="stylesheet" href="./style.css?v=4">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
   <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
-  <script type="module" src="./app.js?v=6"></script>
+  <script type="module" src="./app.js?v=7"></script>
 </head>
 <body>
   <header class="top"><div class="wrap header">
@@ -18,7 +18,7 @@
     <nav aria-label="主要功能">
       <button type="button" data-page="routes" aria-current="page">查路線</button>
       <button type="button" data-page="favorites">★ 最愛</button>
-      <button type="button" data-page="traffic">即時路況</button>
+      <button type="button" data-page="nearby">附近站牌</button><button type="button" data-page="traffic">即時路況</button>
     </nav>
   </div></header>
   <main class="wrap">
@@ -60,9 +60,22 @@
           </div>
         </div>
         <div id="map" class="map" role="region" aria-label="路線與車輛地圖"><div class="map-fallback">地圖載入中…</div></div>
-        <div class="map-caption"><span><i class="dot route-dot"></i> 路線站牌</span><span><i class="dot vehicle-dot"></i> 公車位置</span><button id="fit" class="text-button" type="button">重設範圍</button></div>
+        <div class="map-caption"><span id="route-line-key" hidden><i class="route-swatch"></i> <span id="route-line-label"></span></span><span><i class="dot route-dot"></i> 站牌</span><span><i class="dot vehicle-dot"></i> 公車位置</span><button id="fit" class="text-button" type="button">查看全線</button></div>
         <section class="stops"><h3>停靠站與預估到站</h3><ol id="stops-list"></ol><p id="stops-empty" class="note"></p><a id="official" target="_blank" rel="noopener">前往官方公車動態 ↗</a></section>
       </article>
+    </section>
+    <section id="nearby-panel" class="card" hidden>
+      <div class="detail-head">
+        <h2>離你最近的站牌</h2>
+        <p id="nearby-note" class="note" role="status"></p>
+        <button id="nearby-refresh" class="primary" type="button">更新附近站牌與到站</button>
+        <div id="nearby-stations" class="filters" aria-label="附近站牌"></div>
+      </div>
+      <section class="stops" aria-labelledby="nearby-arrivals-title">
+        <h3 id="nearby-arrivals-title">停靠路線與預估到站</h3>
+        <p id="nearby-arrivals-note" class="note" role="status"></p>
+        <ol id="nearby-arrivals"></ol>
+      </section>
     </section>
     <section id="traffic-panel" class="card traffic" hidden>
       <div class="detail-head">

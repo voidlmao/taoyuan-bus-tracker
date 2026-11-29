@@ -120,3 +120,48 @@ export async function loadTraffic() {
   }));
   return {rows, at: live.SrcUpdateTime || live.UpdateTime};
 }
+
+const shapeCache = new Map();
+export async function loadShapes(route) {
+  if (shapeCache.has(route.key)) return shapeCache.get(route.key);
+  const rows = await bus('Shape', route.type, routeQuery(route));
+  shapeCache.set(route.key, rows);
+  return rows;
+}
+
+export function shapeLines(geometry) {
+  if (typeof geometry !== 'string' || !/^(?:MULTI)?LINESTRING\s*\(/i.test(geometry.trim())) return [];
+  return Array.from(geometry.matchAll(/\(([^()]+)\)/g), match => {
+    const points = match[1].split(',').map(pair => {
+      const [PositionLon, PositionLat] = pair.trim().split(/\s+/).map(Number);
+      return point({PositionLon, PositionLat});
+    });
+    return points.length > 1 && points.every(Boolean) ? points : null;
+  }).filter(Boolean);
+}
+
+export function distanceMeters(a, b) {
+  const rad = Math.PI / 180;
+  const dLat = (b[0] - a[0]) * rad;
+  const dLon = (b[1] - a[1]) * rad;
+  const value = Math.sin(dLat / 2) ** 2 + Math.cos(a[0] * rad) * Math.cos(b[0] * rad) * Math.sin(dLon / 2) ** 2;
+  return 12_742_000 * Math.asin(Math.min(1, Math.sqrt(value)));
+}
+
+const stationCache = new Map();
+export async function loadStations(type) {
+  if (!stationCache.has(type)) {
+    stationCache.set(type, bus('Station', type, {'$select': 'StationUID,StationName,StationPosition,Stops'})
+      .catch(error => { stationCache.delete(type); throw error; }));
+  }
+  return stationCache.get(type);
+}
+
+export function loadStationArrivals(type, stops) {
+  const ids = [...new Set(stops.map(stop => stop.StopUID).filter(id => /^[\w-]{1,40}$/.test(id ?? '')))];
+  const requests = [];
+  for (let i = 0; i < ids.length; i += 30) {
+    requests.push(bus('EstimatedTimeOfArrival', type, {'$filter': ids.slice(i, i + 30).map(id => "StopUID eq '" + id + "'").join(' or ')}));
+  }
+  return Promise.all(requests).then(rows => rows.flat());
+}
