@@ -9,14 +9,13 @@
   <link rel="icon" href="./bus.svg">
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
   <link rel="manifest" href="./site.webmanifest">
-  <link rel="stylesheet" href="./style.css?v=8">
+  <link rel="stylesheet" href="./style.css?v=9">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
   <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
   <script defer src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script defer src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.0.22/leaflet-maplibre-gl.js"></script>
-  <script type="module" src="./app.js?v=14"></script>
-  <script type="module" src="./journey-view.js?v=1"></script>
+  <script type="module" src="./app.js?v=15"></script>
 </head>
 <body>
   <header class="top"><div class="wrap header">
@@ -24,7 +23,7 @@
     <nav aria-label="主要功能">
       <button type="button" data-page="routes" aria-current="page">查路線</button>
       <button type="button" data-page="favorites">★ 最愛</button>
-      <button type="button" data-page="nearby">附近站牌</button><button type="button" data-page="journey">導航</button><button type="button" data-page="traffic">即時路況</button>
+      <button type="button" data-page="nearby">附近站牌</button><button type="button" data-page="traffic">即時路況</button>
     </nav>
   </div></header>
   <main class="wrap">
@@ -108,10 +107,8 @@
         </div>
         <p id="nearby-arrivals-note" class="note" role="status"></p>
         <ol id="nearby-arrivals"></ol>
-        <a id="walk-to-stop" target="_blank" rel="noopener" hidden>步行到站牌 ↗</a>
       </section>
     </section>
-    <section id="journeyView" class="card journey-panel" hidden><div class="route-intro"><h1>我要去哪裡？</h1><p class="hint">輸入地標或地址，查詢直達公車或轉乘路線。</p></div><div class="station-search"><form id="destinationForm"><label class="sr-only" for="destinationSearch">目的地地標或地址</label><input id="destinationSearch" placeholder="地標或地址，例如台茂購物中心" autocomplete="off" maxlength="100"><button id="destinationSubmit" type="submit">搜尋</button></form></div><p class="hint place-attribution">地標／地址：<a href="https://photon.komoot.io/" target="_blank" rel="noopener">Photon</a> · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>。按搜尋時才送出搜尋文字，本網站不建立目的地歷史。</p><p id="journeyNotice" class="notice" role="status" hidden></p><div id="placeResults" class="place-results"></div><section id="destinationCard" class="destination-card" hidden><p class="eyebrow">目的地</p><h2 id="destinationName"></h2><p id="destinationAddress" class="hint"></p><p id="journeyOrigin" class="hint">從你的目前位置出發</p><a id="transitPlan" class="primary transit-plan" target="_blank" rel="noopener">跨市／公車捷運轉乘 ↗</a><p class="hint">開啟 Google 地圖的大眾運輸規劃，查詢公車、捷運與鐵路接續方式。起點使用地圖定位，也可手動修改。</p><details class="local-planner"><summary>在這裡查桃園公車（含一次轉乘）</summary><div class="journey-settings"><label>起點附近站牌<select id="journeyRadius"><option value="500">500 公尺內</option><option value="1000" selected>1 公里內</option><option value="2000">2 公里內</option></select></label><label>下車站距目的地<select id="destinationRadius"><option value="300">300 公尺內</option><option value="500" selected>500 公尺內</option><option value="1000">1 公里內</option></select></label></div><button id="journeyPlan" type="button" class="primary" disabled>查桃園公車與轉乘</button><p class="hint">僅比對桃園公車資料中的直達與一次轉乘；轉乘步行最多 250 公尺（直線），不代表道路可通行。這是搭乘候選，不保證接得上下一班；第二段需於轉乘時重查到站。跨市、捷運、鐵路或多次轉乘請用上方 Google 地圖。</p></details></section><div class="section-head"><h2 id="journeyResultTitle"></h2></div><p id="journeyUpdated" class="hint" role="status"></p><div id="journeyResults" aria-live="polite"></div></section>
     <section id="traffic-panel" class="card traffic" hidden>
       <div class="detail-head">
         <h2>桃園道路路況</h2>

@@ -181,19 +181,17 @@ function setPage(value) {
   });
   const traffic = page === 'traffic';
   const nearby = page === 'nearby';
-  const journey = page === 'journey';
-  $('#journeyView').hidden = !journey;
   $('#nearby-panel').hidden = !nearby;
-  $('#transit').hidden = traffic || nearby || journey;
+  $('#transit').hidden = traffic || nearby;
   $('#traffic-panel').hidden = !traffic;
-  $('#title').textContent = nearby ? '附近站牌' : journey ? '導航' : traffic ? '即時路況' : '桃園公車與客運';
-  $('#subtitle').textContent = nearby ? '看看附近哪一站有車快到了。' : journey ? '找目的地與可搭乘的公車。' : traffic ? '查看桃園道路車速與公車營運異動。' : '查路線、看車到哪了，收藏每天搭的那一班。';
+  $('#title').textContent = nearby ? '附近站牌' : traffic ? '即時路況' : '桃園公車與客運';
+  $('#subtitle').textContent = nearby ? '看看附近哪一站有車快到了。' : traffic ? '查看桃園道路車速與公車營運異動。' : '查路線、看車到哪了，收藏每天搭的那一班。';
   $('#list-title').textContent = page === 'favorites' ? '我的最愛' : '找路線';
   if (traffic && !trafficLoaded && !$('#traffic-refresh').disabled) refreshTraffic();
   if (nearby && !nearbyLoaded) refreshNearby();
   else if (nearby && nearbyStation) showNearbyArrivals(nearbyStation);
   else clearTimeout(nearbyRefreshTimer);
-  if (!traffic && !nearby && !journey) select(null, {autoUpdate: false});
+  if (!traffic && !nearby) select(null, {autoUpdate: false});
   syncVehicleRefresh();
   syncTracking();
 }
@@ -452,7 +450,7 @@ function renderVehicles(reframe = false) {
     const message = !followEnabled ? '已暫停自動追蹤。' : location && !map ? '已定位，地圖尚未載入。' : locationNote;
     if (status.textContent !== message) status.textContent = message;
   }
-  if (!map || ['traffic', 'nearby', 'journey'].includes(page)) return active.length;
+  if (!map || ['traffic', 'nearby'].includes(page)) return active.length;
 
   const canFollow = followEnabled && location;
   const nearest = canFollow ? active.reduce((best, vehicle) => {
@@ -500,7 +498,7 @@ function renderVehicles(reframe = false) {
 }
 
 function vehiclePageVisible() {
-  return Boolean(selected) && !['traffic', 'nearby', 'journey'].includes(page) && !document.hidden;
+  return Boolean(selected) && !['traffic', 'nearby'].includes(page) && !document.hidden;
 }
 
 function trackingVisible() {
@@ -758,9 +756,6 @@ function renderNearbyStations(stations, active) {
 
 async function showNearbyArrivals(station, quiet = false) {
   clearTimeout(nearbyRefreshTimer);
-  const walk = $('#walk-to-stop');
-  walk.href = 'https://www.google.com/maps/dir/?api=1&travelmode=walking&destination=' + station.position.join(',');
-  walk.hidden = false;
   if (!quiet) $('#next-arrival').hidden = true;
   nearbyStation = station;
   const version = ++nearbyVersion;
@@ -850,7 +845,6 @@ async function refreshNearby(search = '') {
   $('#nearby-arrivals').replaceChildren();
   $('#nearby-arrivals-note').textContent = '';
   $('#next-arrival').hidden = true;
-  $('#walk-to-stop').hidden = true;
   note.textContent = search ? '正在搜尋站名…' : '正在定位並尋找附近站牌…';
   try {
     const coordinates = search ? null : location ?? await getDevicePosition();
@@ -992,13 +986,6 @@ $('#station-search-form').onsubmit = event => {
   const search = $('#station-search').value.trim();
   if (search) refreshNearby(search);
 };
-document.addEventListener('open-bus-route', event => {
-  const {id, name: code} = event.detail;
-  if (!code) return;
-  const route = catalog.find(item => item.type === 'city' && item.code === code);
-  setPage('routes');
-  select({...route, type: 'city', code, cityId: Number(id), title: route?.title || names.city, key: 'city:' + code}, {scroll: true});
-});
 $('#traffic-search').oninput = renderTraffic;
 $('#official-traffic').href = sources.traffic;
 renderList();
