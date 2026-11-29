@@ -27,7 +27,7 @@ export function groupStops(nodes,position){
 }
 export function routeTargets(stations){
  const unique=new Map();
- for(const s of stations)for(const e of s.routes?.edges||[]){const r={...e.node,xno:Number(e.node.id),stationId:Number(s.id),goBack:Number(e.goBack)};const key=`${r.xno}:${r.goBack}`;if(!unique.has(key))unique.set(key,r);}
+ for(const s of stations)for(const e of s.routes?.edges||[]){const r={...e.node,xno:Number(e.node.id),stationId:Number(s.id),goBack:Number(e.goBack)};const key=`${r.xno}:${r.goBack}:${r.stationId}`;if(!unique.has(key))unique.set(key,r);}
  return [...unique.values()];
 }
 export function arrivalStatus(n){

@@ -1,4 +1,4 @@
-import {query, QUERIES, arrivalStatus, routeTargets} from './municipal-transit.js?v=2';
+import {query, QUERIES, arrivalStatus, routeTargets} from './municipal-transit.js?v=3';
 
 const lang = 'zh';
 const fetchCity = (key, variables = {}) => query(QUERIES[key], {...variables, lang}, AbortSignal.timeout(12_000));

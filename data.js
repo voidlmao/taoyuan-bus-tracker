@@ -1,4 +1,4 @@
-import {cityCatalog, cityRouteDetail, cityStopGroups, cityRouteArrivals, cityRouteShapes, cityRouteVehicles} from './city-feed.js?v=2';
+import {cityCatalog, cityRouteDetail, cityStopGroups, cityRouteArrivals, cityRouteShapes, cityRouteVehicles} from './city-feed.js?v=3';
 export const sources = {
   city: 'https://tao.ibus.lhy.com.tw/ibusWeb/v0/',
   coach: 'https://www.taiwanbus.tw/',

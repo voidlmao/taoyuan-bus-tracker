@@ -1,6 +1,6 @@
-import {cityStations, cityStationArrivals} from './city-feed.js?v=2';
+import {cityStations, cityStationArrivals} from './city-feed.js?v=3';
 import {citySnapshot} from './city-routes.js?v=1';
-import {sources, defaults, names, normalize, textName, loadCatalog, loadMunicipalCoachCatalog, loadStops, loadLive, loadVehicles, point, timeLabel, etaLabel, loadTraffic, loadShapes, shapeLines, distanceMeters, loadStations, loadStationArrivals} from './data.js?v=8';
+import {sources, defaults, names, normalize, textName, loadCatalog, loadMunicipalCoachCatalog, loadStops, loadLive, loadVehicles, point, timeLabel, etaLabel, loadTraffic, loadShapes, shapeLines, distanceMeters, loadStations, loadStationArrivals} from './data.js?v=9';
 
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
@@ -17,6 +17,7 @@ const readFavorites = () => {
 
 let favorites = readFavorites();
 const stationFavoritesKey = 'taoyuan-station-favorites-v1';
+const stationMergeRadius = 125;
 let favoriteStations = readFavoriteStations();
 let favoriteView = !favorites.length && favoriteStations.length ? 'stations' : 'routes';
 let favoriteStation = null;
@@ -144,11 +145,12 @@ function toggleFavorite(route) {
 
 function readFavoriteStations() {
   try {
-    return JSON.parse(localStorage.getItem(stationFavoritesKey) || '[]').filter(station =>
+    const stored = JSON.parse(localStorage.getItem(stationFavoritesKey) || '[]').filter(station =>
       typeof station?.name === 'string' && station.name.trim() &&
       Array.isArray(station.position) && station.position.length === 2 && station.position.every(Number.isFinite) &&
       Array.isArray(station.platforms) && station.platforms.length &&
       station.platforms.every(platform => Object.hasOwn(names, platform?.type) && Array.isArray(platform.stops)));
+    return mergeStations(stored);
   } catch {
     return [];
   }
@@ -156,7 +158,17 @@ function readFavoriteStations() {
 
 function sameStation(first, second) {
   return Boolean(first && second && normalize(first.name) === normalize(second.name) &&
-    distanceMeters(first.position, second.position) <= 80);
+    distanceMeters(first.position, second.position) <= stationMergeRadius);
+}
+
+function mergeStations(stations) {
+  const groups = [];
+  for (const station of stations) {
+    const group = groups.find(item => sameStation(item, station));
+    if (group) group.platforms.push(...station.platforms);
+    else groups.push({...station, platforms: [...station.platforms]});
+  }
+  return groups;
 }
 
 function stationStar(button, station) {
@@ -1076,8 +1088,9 @@ async function refreshNearby(search = '') {
     if (version !== stationLookupVersion) return;
     const radius = Number($('#nearby-radius').value);
     const types = Object.keys(names);
+    // Query far enough to include the opposite platform of a stop inside the selected radius.
     const results = await Promise.allSettled(types.map(type => type === 'city'
-      ? cityStations({search, coordinates, radius}).catch(() => loadStations(type)) : loadStations(type)));
+      ? cityStations({search, coordinates, radius: radius + stationMergeRadius}).catch(() => loadStations(type)) : loadStations(type)));
     if (version !== stationLookupVersion) return;
     const term = normalize(search);
     const stops = results.flatMap((feed, index) => feed.status === 'fulfilled' ? feed.value.map(station => {
@@ -1085,15 +1098,12 @@ async function refreshNearby(search = '') {
       const name = textName(station.StationName);
       if (!position || !name || (term && !normalize(name).includes(term))) return null;
       const distance = coordinates ? distanceMeters(coordinates, position) : null;
-      return distance === null || distance <= radius ? {position, name, type: types[index], stops: station.Stops ?? [], distance} : null;
+      if (distance !== null && distance > radius + stationMergeRadius) return null;
+      return {position, name, type: types[index], stops: station.Stops ?? [], distance};
     }).filter(Boolean) : []);
-    const stations = [];
     stops.sort((a, b) => coordinates ? a.distance - b.distance : a.name.localeCompare(b.name, 'zh-TW'));
-    for (const platform of stops) {
-      const same = stations.find(station => sameStation(station, platform));
-      if (same) same.platforms.push(platform);
-      else stations.push({...platform, platforms: [platform]});
-    }
+    const stations = mergeStations(stops.map(platform => ({...platform, platforms: [platform]})))
+      .filter(station => station.distance === null || station.distance <= radius);
     const partial = results.some(result => result.status === 'rejected');
     if (!stations.length) {
       note.textContent = partial ? '部分站牌來源無法讀取，請換個站名或稍後再試。' : search ? '找不到這個站牌。' : '指定範圍內找不到站牌。';
