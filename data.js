@@ -1,3 +1,4 @@
+import {cityCatalog, cityRouteDetail, cityStopGroups, cityRouteArrivals} from './city-feed.js?v=1';
 export const sources = {
   city: 'https://tao.ibus.lhy.com.tw/ibusWeb/v0/',
   coach: 'https://www.taiwanbus.tw/',
@@ -41,6 +42,9 @@ function bus(kind, type, query, timeout = 10_000) {
 }
 
 export async function loadCatalog(type) {
+  if (type === 'city') {
+    try { return await cityCatalog(); } catch { /* Try TDX when the municipal catalog is unavailable. */ }
+  }
   const rows = await bus('Route', type, {'$select': 'RouteUID,RouteName,DepartureStopNameZh,DestinationStopNameZh,Operators'});
   return rows.map(row => {
     const code = textName(row.RouteName);
@@ -58,6 +62,9 @@ export function routeQuery(route) {
 }
 
 export async function loadStops(route) {
+  if (route.type === 'city') {
+    try { return cityStopGroups(await cityRouteDetail(route)); } catch { /* Fall back to the TDX stop sequence. */ }
+  }
   const previous = cache.get(route.key);
   if (previous && Date.now() - previous.at < 30 * 60_000) return previous.rows;
   const rows = (await bus('StopOfRoute', route.type, routeQuery(route))).filter(row => normalize(textName(row.RouteName)) === normalize(route.code) || (route.uid && row.RouteUID === route.uid));
@@ -65,16 +72,30 @@ export async function loadStops(route) {
   return rows;
 }
 
-export function loadVehicles(route) {
-  return bus('RealTimeByFrequency', route.type, routeQuery(route));
+let vehicleRetryAt = 0;
+let vehicleLimitError;
+export async function loadVehicles(route) {
+  if (Date.now() < vehicleRetryAt) throw vehicleLimitError;
+  try {
+    return await bus('RealTimeByFrequency', route.type, routeQuery(route));
+  } catch (error) {
+    if (error.status === 429 || error.status === 403) {
+      vehicleLimitError = error;
+      vehicleRetryAt = Date.now() + 5 * 60_000;
+    }
+    throw error;
+  }
+}
+
+async function loadRouteArrivals(route) {
+  if (route.type === 'city') {
+    try { return cityRouteArrivals(await cityRouteDetail(route)); } catch { /* Use the TDX ETA feed if available. */ }
+  }
+  return bus('EstimatedTimeOfArrival', route.type, routeQuery(route));
 }
 
 export function loadLive(route) {
-  const query = routeQuery(route);
-  return Promise.allSettled([
-    loadVehicles(route),
-    bus('EstimatedTimeOfArrival', route.type, query),
-  ]);
+  return Promise.allSettled([loadVehicles(route), loadRouteArrivals(route)]);
 }
 
 export function point(position) {
@@ -89,6 +110,7 @@ export function timeLabel(value) {
 
 export function etaLabel(row) {
   if (!row) return '—';
+  if (row.CityArrivalLabel) return row.CityArrivalLabel;
   const {EstimateTime, StopStatus, NextBusTime} = row;
   if (StopStatus === 1 && NextBusTime) {
     const departure = new Date(NextBusTime);

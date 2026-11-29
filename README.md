@@ -18,3 +18,7 @@
 ## 接入自己的 TDX API
 
 若要擴充訪客額度，可部署 `worker.mjs` 至 Cloudflare Workers，將 `TDX_CLIENT_ID`、`TDX_CLIENT_SECRET` 設為 Worker secrets，將 `PAGES_ORIGIN` 設成 Pages 的網域來源（例如 `https://voidlmao.github.io`），然後將部署網址填入 `data.js` 的 `worker`。Worker 代為呼叫定義好的 TDX 公車及路況端點。請將 TDX 金鑰保留在 Worker 的 secrets 中。
+
+## 桃園下一班整合
+
+「附近站牌」可以定位、調整範圍、搜尋站名、查看下一班與步行導航。「導航」沿用桃園下一班的地標搜尋、桃園公車直達及一次轉乘規劃。桃園市區公車的目錄、站序及到站預估優先使用桃園市公車動態資訊公開資料，車輛 GPS、路線線型、跨區客運與道路路況使用 TDX。定位查附近站牌時，座標會送到桃園市公車服務，網站不儲存位置。導航搜尋文字會送到 Photon/Komoot 與桃園市公車服務。

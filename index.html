@@ -3,19 +3,20 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f6f5ef">
+  <meta name="theme-color" content="#122744">
   <meta name="description" content="查詢桃園市區公車、公路客運、即時車輛位置與道路路況，收藏常搭路線。">
   <title>桃園搭車｜公車與客運</title>
   <link rel="icon" href="./bus.svg">
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
   <link rel="manifest" href="./site.webmanifest">
-  <link rel="stylesheet" href="./style.css?v=7">
+  <link rel="stylesheet" href="./style.css?v=8">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
   <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
   <script defer src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script defer src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.0.22/leaflet-maplibre-gl.js"></script>
-  <script type="module" src="./app.js?v=13"></script>
+  <script type="module" src="./app.js?v=14"></script>
+  <script type="module" src="./journey-view.js?v=1"></script>
 </head>
 <body>
   <header class="top"><div class="wrap header">
@@ -23,14 +24,14 @@
     <nav aria-label="主要功能">
       <button type="button" data-page="routes" aria-current="page">查路線</button>
       <button type="button" data-page="favorites">★ 最愛</button>
-      <button type="button" data-page="nearby">附近站牌</button><button type="button" data-page="traffic">即時路況</button>
+      <button type="button" data-page="nearby">附近站牌</button><button type="button" data-page="journey">導航</button><button type="button" data-page="traffic">即時路況</button>
     </nav>
   </div></header>
   <main class="wrap">
     <section class="intro">
       <div class="eyebrow"><span></span> 桃園市區公車・公路與國道客運</div>
       <h1 id="title">桃園公車與客運</h1>
-      <p id="subtitle">查路線、看車到哪了，收藏每天搭的那一班。</p>
+      <p id="subtitle">查附近站牌、等車時間和公車位置。</p>
     </section>
     <section id="transit" class="workspace" aria-label="路線查詢">
       <aside class="card directory">
@@ -85,17 +86,32 @@
     </section>
     <section id="nearby-panel" class="card" hidden>
       <div class="detail-head">
-        <h2>離你最近的站牌</h2>
+        <h2>下一班公車</h2>
         <p id="nearby-note" class="note" role="status"></p>
-        <button id="nearby-refresh" class="primary" type="button">定位並查附近站牌</button>
+        <div class="station-actions">
+          <button id="nearby-refresh" class="primary" type="button">使用我的位置</button>
+          <label for="nearby-radius">搜尋範圍</label>
+          <select id="nearby-radius"><option value="500">500 公尺</option><option value="1000" selected>1 公里</option><option value="3000">3 公里</option></select>
+        </div>
+        <form id="station-search-form" class="station-search" role="search">
+          <label class="sr" for="station-search">站牌名稱</label>
+          <input type="search" id="station-search" placeholder="輸入站牌名稱" maxlength="60">
+          <button class="text-button" type="submit">搜尋</button>
+        </form>
+        <p class="note">定位查站時，位置會傳給桃園市公車服務。也可直接搜尋站名。</p>
         <div id="nearby-stations" class="filters" aria-label="附近站牌"></div>
       </div>
       <section class="stops" aria-labelledby="nearby-arrivals-title">
         <h3 id="nearby-arrivals-title">停靠路線與預估到站</h3>
+        <div id="next-arrival" class="next-arrival" hidden>
+          <span>下一班公車</span><strong id="next-arrival-text"></strong>
+        </div>
         <p id="nearby-arrivals-note" class="note" role="status"></p>
         <ol id="nearby-arrivals"></ol>
+        <a id="walk-to-stop" target="_blank" rel="noopener" hidden>步行到站牌 ↗</a>
       </section>
     </section>
+    <section id="journeyView" class="card journey-panel" hidden><div class="route-intro"><h1>我要去哪裡？</h1><p class="hint">輸入地標或地址，查詢直達公車或轉乘路線。</p></div><div class="station-search"><form id="destinationForm"><label class="sr-only" for="destinationSearch">目的地地標或地址</label><input id="destinationSearch" placeholder="地標或地址，例如台茂購物中心" autocomplete="off" maxlength="100"><button id="destinationSubmit" type="submit">搜尋</button></form></div><p class="hint place-attribution">地標／地址：<a href="https://photon.komoot.io/" target="_blank" rel="noopener">Photon</a> · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>。按搜尋時才送出搜尋文字，本網站不建立目的地歷史。</p><p id="journeyNotice" class="notice" role="status" hidden></p><div id="placeResults" class="place-results"></div><section id="destinationCard" class="destination-card" hidden><p class="eyebrow">目的地</p><h2 id="destinationName"></h2><p id="destinationAddress" class="hint"></p><p id="journeyOrigin" class="hint">從你的目前位置出發</p><a id="transitPlan" class="primary transit-plan" target="_blank" rel="noopener">跨市／公車捷運轉乘 ↗</a><p class="hint">開啟 Google 地圖的大眾運輸規劃，查詢公車、捷運與鐵路接續方式。起點使用地圖定位，也可手動修改。</p><details class="local-planner"><summary>在這裡查桃園公車（含一次轉乘）</summary><div class="journey-settings"><label>起點附近站牌<select id="journeyRadius"><option value="500">500 公尺內</option><option value="1000" selected>1 公里內</option><option value="2000">2 公里內</option></select></label><label>下車站距目的地<select id="destinationRadius"><option value="300">300 公尺內</option><option value="500" selected>500 公尺內</option><option value="1000">1 公里內</option></select></label></div><button id="journeyPlan" type="button" class="primary" disabled>查桃園公車與轉乘</button><p class="hint">僅比對桃園公車資料中的直達與一次轉乘；轉乘步行最多 250 公尺（直線），不代表道路可通行。這是搭乘候選，不保證接得上下一班；第二段需於轉乘時重查到站。跨市、捷運、鐵路或多次轉乘請用上方 Google 地圖。</p></details></section><div class="section-head"><h2 id="journeyResultTitle"></h2></div><p id="journeyUpdated" class="hint" role="status"></p><div id="journeyResults" aria-live="polite"></div></section>
     <section id="traffic-panel" class="card traffic" hidden>
       <div class="detail-head">
         <h2>桃園道路路況</h2>
@@ -111,6 +127,6 @@
     </section>
     <noscript>請啟用 JavaScript 使用路線查詢與收藏。</noscript>
   </main>
-  <footer class="wrap footer"><span>桃園搭車</span><span>資料來源：交通部 TDX、桃園市政府交通局 · 地圖 © OpenStreetMap contributors</span></footer>
+  <footer class="wrap footer"><span>桃園搭車</span><span>資料來源：桃園市公車動態資訊、交通部 TDX · 地圖 © OpenStreetMap contributors</span></footer>
 </body>
 </html>
