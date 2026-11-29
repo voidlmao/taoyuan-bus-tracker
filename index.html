@@ -9,13 +9,13 @@
   <link rel="icon" href="./bus.svg">
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
   <link rel="manifest" href="./site.webmanifest">
-  <link rel="stylesheet" href="./style.css?v=10">
+  <link rel="stylesheet" href="./style.css?v=11">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
   <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
   <script defer src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script defer src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.0.22/leaflet-maplibre-gl.js"></script>
-  <script type="module" src="./app.js?v=18"></script>
+  <script type="module" src="./app.js?v=19"></script>
 </head>
 <body>
   <header class="top"><div class="wrap header">
@@ -63,14 +63,7 @@
             <button id="live" class="primary" type="button">更新車輛位置</button>
           </div>
           <p id="live-note" class="note" role="status"></p>
-          <div class="follow-control">
-            <button id="follow" class="follow-button" type="button" aria-pressed="false">追蹤最近車輛</button>
-            <button id="locate-me" class="follow-button" type="button">定位我</button>
-            <p id="follow-note" class="note" role="status"></p>
-          </div>
         </div>
-        <div id="map" class="map" role="region" aria-label="路線與車輛地圖"><div class="map-fallback">地圖載入中…</div></div>
-        <div class="map-caption"><span id="basemap-error" hidden>底圖暫時無法顯示</span><span id="route-line-key" hidden><i class="route-swatch"></i> <span id="route-line-label"></span></span><span><i class="dot route-dot"></i> 站牌</span><span><i class="dot vehicle-dot"></i> 公車位置</span><button id="fit" class="text-button" type="button">查看全線</button></div>
         <details class="route-timeline" open>
           <summary><span>站序與到站時間</span><strong id="timeline-code"></strong></summary>
           <div class="directions" aria-label="行車方向"><button data-direction="0" aria-pressed="true">去程</button><button data-direction="1" aria-pressed="false">回程</button></div>
@@ -81,6 +74,18 @@
             <a id="official" target="_blank" rel="noopener">前往官方公車動態 ↗</a>
           </div>
         </details>
+        <div class="map-actions">
+          <button id="toggle-map" class="follow-button" type="button" aria-expanded="false" aria-controls="route-map">顯示地圖</button>
+        </div>
+        <div id="route-map" hidden>
+          <div class="follow-control">
+            <button id="follow" class="follow-button" type="button" aria-pressed="false">追蹤最近車輛</button>
+            <button id="locate-me" class="follow-button" type="button">定位我</button>
+            <p id="follow-note" class="note" role="status"></p>
+          </div>
+          <div id="map" class="map" role="region" aria-label="路線與車輛地圖"><div class="map-fallback">地圖載入中…</div></div>
+          <div class="map-caption"><span id="basemap-error" hidden>底圖暫時無法顯示</span><span id="route-line-key" hidden><i class="route-swatch"></i> <span id="route-line-label"></span></span><span><i class="dot route-dot"></i> 站牌</span><span><i class="dot vehicle-dot"></i> 公車位置</span><button id="fit" class="text-button" type="button">查看全線</button></div>
+        </div>
       </article>
     </section>
     <section id="nearby-panel" class="card" hidden>

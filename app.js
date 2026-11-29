@@ -48,6 +48,7 @@ let chosenStop = null;
 let lastAutoStop = null;
 let etaRequestedAt = 0;
 let map, layers, vehicleLayer, bounds;
+const stopMarkers = new Map();
 let followEnabled = true;
 let locationWatch = null;
 let locatingManually = false;
@@ -226,6 +227,18 @@ function initMap() {
   vehicleLayer = L.layerGroup().addTo(map);
 }
 
+function setMapVisible(visible) {
+  $('#route-map').hidden = !visible;
+  const toggle = $('#toggle-map');
+  toggle.setAttribute('aria-expanded', visible);
+  toggle.textContent = visible ? '收起地圖' : '顯示地圖';
+  if (visible) {
+    map?.invalidateSize({pan: false});
+    renderDetail(true);
+  }
+  syncTracking();
+}
+
 async function loadBasemap(leafletMap) {
   const warning = $('#basemap-error');
   let vector;
@@ -310,13 +323,14 @@ function renderDetail(reframe = false) {
   timelineStops = stops;
   $('#stops-empty').textContent = stops.length ? '' : stopLoadFailed ? '暫時無法載入站序，可從下方開啟官方查詢。'
     : lastLive ? '這個方向暫無站牌資料。' : '正在載入站序與到站時間…';
-  initMap();
-  layers?.clearLayers();
-  const markerByStop = new Map();
+  const showMap = !$('#route-map').hidden;
+  if (showMap) initMap();
+  stopMarkers.clear();
   const coordinates = [];
   let approximate = false;
   let lines = [];
-  if (map) {
+  if (showMap && map) {
+    layers.clearLayers();
     lines = routeShapes.filter(row => row.Direction === direction || (direction === 0 && row.Direction === 2) || row.Direction == null)
       .filter(row => focusSubroute(row)).flatMap(row => shapeLines(row.Geometry));
     if (!lines.length) {
@@ -357,7 +371,7 @@ function renderDetail(reframe = false) {
       for (const {which, stop} of item.entries) {
         const eta = estimates.find(row => row.Direction === which && (row.StopUID || row.StopID) === (stop.StopUID || stop.StopID));
         popup.append(make('p', (which === 0 ? '去程' : '回程') + ' · ' + etaLabel(eta)));
-        markerByStop.set(stop, marker);
+        stopMarkers.set(stop, marker);
       }
       marker.bindPopup(popup);
       if (selectedSide) coordinates.push(item.position);
@@ -371,16 +385,25 @@ function renderDetail(reframe = false) {
     const item = make('li', '', 'timeline-stop');
     const name = textName(stop.StopName) || stop.StopUID;
     const control = make('button', name, 'stop-name');
-    const marker = markerByStop.get(stop);
     const id = stop.StopUID || stop.StopID;
-    control.disabled = !marker;
-    if (marker) control.onclick = () => {
+    control.disabled = !point(stop.StopPosition);
+    if (!control.disabled) control.onclick = () => {
       chosenStop = id;
       followEnabled = false;
-      syncTracking();
-      for (const row of $('#stops-list').children) row.classList.toggle('chosen', row.dataset.stop === chosenStop);
-      map.setView(marker.getLatLng(), 16);
-      marker.openPopup();
+      if ($('#route-map').hidden) {
+        setMapVisible(true);
+      } else {
+        syncTracking();
+        for (const row of $('#stops-list').children) row.classList.toggle('chosen', row.dataset.stop === chosenStop);
+      }
+      const marker = stopMarkers.get(stop);
+      if (marker) {
+        map.setView(marker.getLatLng(), 16);
+        marker.openPopup();
+      }
+      const toggle = $('#toggle-map');
+      toggle.focus({preventScroll: true});
+      toggle.scrollIntoView({block: 'start'});
     };
     item.dataset.stop = id || '';
     item.classList.toggle('chosen', Boolean(id && chosenStop === id));
@@ -398,7 +421,7 @@ function renderDetail(reframe = false) {
   stopList.scrollTop = previousScroll;
   if (imminent) imminent.row.classList.add('imminent');
   scrollToImminent(imminent);
-  bounds = map && L.latLngBounds(coordinates);
+  bounds = showMap && map ? L.latLngBounds(coordinates) : null;
   const active = renderVehicles(reframe);
   return active;
 }
@@ -467,6 +490,7 @@ function renderTimelineVehicles(vehicles) {
 function renderVehicles(reframe = false) {
   const active = vehicles.filter(vehicle => (vehicle.Direction === direction || (direction === 0 && vehicle.Direction === 2)) && fresh(vehicle) && point(vehicle.BusPosition));
   if (vehiclePageVisible()) renderTimelineVehicles(active);
+  if ($('#route-map').hidden) return active.length;
   const status = $('#follow-note');
   const button = $('#follow');
   button.setAttribute('aria-pressed', followEnabled);
@@ -528,7 +552,7 @@ function vehiclePageVisible() {
 }
 
 function trackingVisible() {
-  return followEnabled && vehiclePageVisible();
+  return followEnabled && vehiclePageVisible() && !$('#route-map').hidden;
 }
 
 function liveRateLimited(fixes) {
@@ -574,7 +598,7 @@ function getDevicePosition() {
 
 async function locateMe() {
   const control = $('#locate-me');
-  if (locatingManually || !vehiclePageVisible()) return;
+  if (locatingManually || !vehiclePageVisible() || $('#route-map').hidden) return;
   followEnabled = true;
   if (!navigator.geolocation) {
     syncTracking();
@@ -589,7 +613,7 @@ async function locateMe() {
   let received = false;
   try {
     const position = await getDevicePosition();
-    if (routeVersion !== detailVersion || !vehiclePageVisible()) return;
+    if (routeVersion !== detailVersion || !vehiclePageVisible() || $('#route-map').hidden) return;
     location = position;
     received = true;
     if (!map) renderDetail();
@@ -675,9 +699,8 @@ function select(route, {scroll = false, autoUpdate = true, initialDirection = 0,
   $('#live').disabled = false;
   $('#live-note').textContent = '點選路線即可查詢，車輛位置每 30 秒更新。';
   renderList();
-  syncTracking();
+  setMapVisible(false);
   if (!route) return;
-  map?.invalidateSize({pan: false});
   renderDetail(true);
   if (autoUpdate && vehiclePageVisible()) refreshLive();
   if (scroll && matchMedia('(max-width: 735px)').matches) $('.detail').scrollIntoView({block: 'start'});
@@ -997,6 +1020,11 @@ $('#more-routes').onclick = () => {
 };
 $('#detail-star').onclick = () => toggleFavorite(selected);
 $('#live').onclick = () => refreshLive();
+$('#toggle-map').onclick = () => {
+  const opening = $('#route-map').hidden;
+  setMapVisible(opening);
+  if (opening && matchMedia('(max-width: 735px)').matches) $('#toggle-map').scrollIntoView({block: 'start'});
+};
 $('#locate-me').onclick = locateMe;
 $('#follow').onclick = () => {
   followEnabled = !followEnabled;
@@ -1036,8 +1064,8 @@ loadMunicipalCoachCatalog().then(routes => {
 refreshCatalog();
 window.addEventListener('load', () => {
   if (window.L) {
-    if (vehiclePageVisible()) renderDetail(true);
+    if (vehiclePageVisible() && !$('#route-map').hidden) renderDetail(true);
   } else if ($('#map .map-fallback')) {
-    $('#map .map-fallback').textContent = '地圖未載入。你仍可查看下方的停靠站與預估到站。';
+    $('#map .map-fallback').textContent = '地圖未載入。你仍可查看上方的停靠站與預估到站。';
   }
 });
