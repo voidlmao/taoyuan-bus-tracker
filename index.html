@@ -15,7 +15,7 @@
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
   <script defer src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script defer src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.0.22/leaflet-maplibre-gl.js"></script>
-  <script type="module" src="./app.js?v=12"></script>
+  <script type="module" src="./app.js?v=13"></script>
 </head>
 <body>
   <header class="top"><div class="wrap header">
@@ -65,6 +65,7 @@
           <p id="live-note" class="note" role="status"></p>
           <div class="follow-control">
             <button id="follow" class="follow-button" type="button" aria-pressed="false">追蹤最近車輛</button>
+            <button id="locate-me" class="follow-button" type="button">定位我</button>
             <p id="follow-note" class="note" role="status"></p>
           </div>
         </div>
@@ -86,7 +87,7 @@
       <div class="detail-head">
         <h2>離你最近的站牌</h2>
         <p id="nearby-note" class="note" role="status"></p>
-        <button id="nearby-refresh" class="primary" type="button">更新附近站牌與到站</button>
+        <button id="nearby-refresh" class="primary" type="button">定位並查附近站牌</button>
         <div id="nearby-stations" class="filters" aria-label="附近站牌"></div>
       </div>
       <section class="stops" aria-labelledby="nearby-arrivals-title">

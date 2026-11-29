@@ -44,6 +44,7 @@ let etaRequestedAt = 0;
 let map, layers, vehicleLayer, bounds;
 let followEnabled = true;
 let locationWatch = null;
+let locatingManually = false;
 let locationVersion = 0;
 let location = null;
 let locationNote = '等待定位授權…';
@@ -510,18 +511,73 @@ function syncVehicleRefresh() {
   refreshTimer = setTimeout(() => refreshLive(true), nextDelay);
 }
 
+function stopLocationWatch() {
+  ++locationVersion;
+  if (locationWatch !== null) {
+    navigator.geolocation.clearWatch(locationWatch);
+    locationWatch = null;
+  }
+}
+
+function locationError(error) {
+  if (error?.code === 1) return '定位權限未開啟。請在 iPhone「設定 → 隱私權與安全性 → 定位服務」檢查權限，再試一次。';
+  if (error?.code === 3) return '定位逾時。請再點一次定位。';
+  return '暫時無法取得位置，請再試一次。';
+}
+
+function getDevicePosition() {
+  return new Promise((resolve, reject) => {
+    navigator.geolocation.getCurrentPosition(({coords}) => resolve([coords.latitude, coords.longitude]), reject,
+      {enableHighAccuracy: false, timeout: 15000, maximumAge: 30000});
+  });
+}
+
+async function locateMe() {
+  const control = $('#locate-me');
+  if (locatingManually || !vehiclePageVisible()) return;
+  followEnabled = true;
+  if (!navigator.geolocation) {
+    syncTracking();
+    return;
+  }
+  stopLocationWatch();
+  locatingManually = true;
+  control.disabled = true;
+  locationNote = '正在定位…';
+  renderVehicles();
+  const routeVersion = detailVersion;
+  let received = false;
+  try {
+    const position = await getDevicePosition();
+    if (routeVersion !== detailVersion || !vehiclePageVisible()) return;
+    location = position;
+    received = true;
+    if (!map) renderDetail();
+    if (map && !vehicles.some(vehicle => vehicle.Direction === direction && fresh(vehicle) && point(vehicle.BusPosition))) {
+      map.setView(position, Math.max(15, map.getZoom()));
+    }
+    updateLiveNote(renderVehicles());
+    if (!lastLive) refreshLive();
+  } catch (error) {
+    if (routeVersion !== detailVersion || !vehiclePageVisible()) return;
+    if (error?.code === 1) location = null;
+    locationNote = locationError(error);
+    renderVehicles();
+  } finally {
+    locatingManually = false;
+    control.disabled = false;
+    if (received || routeVersion !== detailVersion) syncTracking();
+  }
+}
+
 function syncTracking() {
   if (!trackingVisible()) {
-    if (locationWatch !== null) {
-      ++locationVersion;
-      navigator.geolocation.clearWatch(locationWatch);
-      locationWatch = null;
-    }
+    stopLocationWatch();
     location = null;
     if (page !== 'traffic') renderVehicles();
     return;
   }
-  if (locationWatch !== null) return;
+  if (locationWatch !== null || locatingManually) return;
   if (!navigator.geolocation) {
     locationNote = '這個瀏覽器無法使用定位。';
     renderVehicles();
@@ -529,18 +585,25 @@ function syncTracking() {
   }
   locationNote = '等待定位授權…';
   const version = ++locationVersion;
-  locationWatch = navigator.geolocation.watchPosition(({coords}) => {
-    if (!trackingVisible() || version !== locationVersion) return;
-    const firstFix = !location;
-    location = [coords.latitude, coords.longitude];
-    updateLiveNote(renderVehicles());
-    if (firstFix && !lastLive) refreshLive();
-  }, error => {
-    if (!trackingVisible() || version !== locationVersion) return;
-    location = null;
-    locationNote = error.code === 1 ? '請在瀏覽器的網站設定中允許定位。' : '暫時無法取得定位。';
-    renderVehicles();
-  }, {enableHighAccuracy: true, timeout: 12_000, maximumAge: 15_000});
+  try {
+    locationWatch = navigator.geolocation.watchPosition(({coords}) => {
+      if (!trackingVisible() || version !== locationVersion) return;
+      const firstFix = !location;
+      location = [coords.latitude, coords.longitude];
+      updateLiveNote(renderVehicles());
+      if (firstFix && !lastLive) refreshLive();
+    }, error => {
+      if (!trackingVisible() || version !== locationVersion) return;
+      if (error.code === 1) {
+        stopLocationWatch();
+        location = null;
+      }
+      locationNote = locationError(error);
+      renderVehicles();
+    }, {enableHighAccuracy: false, timeout: 15000, maximumAge: 15000});
+  } catch (error) {
+    locationNote = locationError(error);
+  }
   renderVehicles();
 }
 
@@ -749,10 +812,7 @@ async function refreshNearby() {
   control.disabled = true;
   note.textContent = '正在定位並尋找附近站牌…';
   try {
-    const current = location ?? await new Promise((resolve, reject) => {
-      navigator.geolocation.getCurrentPosition(({coords}) => resolve([coords.latitude, coords.longitude]), reject,
-        {enableHighAccuracy: true, timeout: 12000, maximumAge: 30000});
-    });
+    const current = location ?? await getDevicePosition();
     const types = Object.keys(names);
     const results = await Promise.allSettled(types.map(loadStations));
     const stops = results.flatMap((feed, index) => feed.status === 'fulfilled' ? feed.value.map(station => {
@@ -777,7 +837,7 @@ async function refreshNearby() {
     renderNearbyStations(closest, active);
     await showNearbyArrivals(active);
   } catch (error) {
-    note.textContent = error?.code === 1 ? '請允許網站取用位置，再更新附近站牌。' : '暫時無法取得位置，請稍後再試。';
+    note.textContent = locationError(error);
   } finally {
     control.disabled = false;
   }
@@ -854,6 +914,7 @@ $('#more-routes').onclick = () => {
 };
 $('#detail-star').onclick = () => toggleFavorite(selected);
 $('#live').onclick = () => refreshLive();
+$('#locate-me').onclick = locateMe;
 $('#follow').onclick = () => {
   followEnabled = !followEnabled;
   syncTracking();
