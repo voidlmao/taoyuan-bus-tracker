@@ -139,32 +139,37 @@ function toggleFavorite(route) {
 }
 
 function renderList() {
+  const isFavorites = page === 'favorites';
+  const routeList = $('#route-list');
   const query = normalize($('#search').value);
-  const showResults = page === 'favorites' || Boolean(query) || browsingRoutes || filter !== 'all';
+  const showResults = isFavorites || Boolean(query) || browsingRoutes || filter !== 'all';
   $('#home-actions').hidden = showResults;
   $('#catalog-caption').hidden = !showResults;
-  $('#route-list').hidden = !showResults;
+  routeList.hidden = !showResults;
+  routeList.classList.toggle('favorites-list', isFavorites);
   if (!showResults) {
     $('#more-routes-panel').hidden = true;
-    $('#route-list').replaceChildren();
+    routeList.replaceChildren();
     return;
   }
-  const routes = page === 'favorites' ? favorites : catalog;
+  const routes = isFavorites ? favorites : catalog;
   const shown = routes.filter(route => (
     (filter === 'all' || route.type === filter) && normalize([route.code, route.title, route.operator].join(' ')).includes(query)
   ));
+  const visible = isFavorites ? shown : shown.slice(0, displayedRouteLimit);
+  const hasMore = visible.length < shown.length;
   $('#catalog-label').textContent = catalogStatus(filter) + shown.length + ' 條路線';
-  if (shown.length > displayedRouteLimit) $('#catalog-label').textContent += ' · 顯示前 ' + displayedRouteLimit + ' 條';
+  if (hasMore) $('#catalog-label').textContent += ' · 顯示前 ' + displayedRouteLimit + ' 條';
   const retry = $('#load-catalog');
-  retry.hidden = page === 'favorites' || !catalogFailures.size || loadingCatalog;
-  $('#more-routes-panel').hidden = shown.length <= displayedRouteLimit;
-  $('#route-list').replaceChildren();
+  retry.hidden = isFavorites || !catalogFailures.size || loadingCatalog;
+  $('#more-routes-panel').hidden = !hasMore;
+  routeList.replaceChildren();
   if (!shown.length) {
-    const message = page === 'favorites' && !favorites.length ? '點選路線旁的星號，就能在這裡找到它。'
+    const message = isFavorites && !favorites.length ? '點選路線旁的星號，就能在這裡找到它。'
       : loadingCatalog ? '正在載入，查詢結果會自動更新。' : '找不到符合的路線。';
-    $('#route-list').append(make('li', message, 'empty'));
+    routeList.append(make('li', message, 'empty'));
   }
-  for (const route of shown.slice(0, displayedRouteLimit)) {
+  for (const route of visible) {
     const item = make('li');
     const link = make('button', '', 'route-button');
     if (selected?.key === route.key) {
@@ -179,12 +184,12 @@ function renderList() {
     star(save, route);
     save.onclick = () => {
       toggleFavorite(route);
-      const updated = [...$('#route-list').querySelectorAll('li')].find(row => row.dataset.key === route.key);
+      const updated = [...routeList.querySelectorAll('li')].find(row => row.dataset.key === route.key);
       (updated?.querySelector('.star') ?? (page === 'favorites' ? $('[data-page="favorites"]') : $('#search'))).focus();
     };
     item.dataset.key = route.key;
     item.append(link, save);
-    $('#route-list').append(item);
+    routeList.append(item);
   }
 }
 
@@ -743,7 +748,10 @@ function select(route, {scroll = false, autoUpdate = true, initialDirection = 0,
   if (!route) return;
   renderDetail(true);
   if (autoUpdate && vehiclePageVisible()) refreshLive();
-  if (scroll && matchMedia('(max-width: 735px)').matches) $('.detail').scrollIntoView({block: 'start'});
+  if (scroll) {
+    const mobile = matchMedia('(max-width: 735px)').matches;
+    if (mobile || page === 'favorites') $('.detail').scrollIntoView({block: mobile ? 'start' : 'nearest'});
+  }
 }
 
 async function refreshLive(vehiclesOnly = false) {
