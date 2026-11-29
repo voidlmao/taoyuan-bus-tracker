@@ -5,14 +5,14 @@
 .traffic-list li[data-level="4"] small,.traffic-list li[data-level="5"] small{color:#913d21;font-weight:700}
 .traffic-list li>span{white-space:nowrap;font-variant-numeric:tabular-nums}
 .follow-control{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;margin-top:9px}
-.follow-control .note{margin:0}
+.follow-control .note{margin:0;flex-basis:100%}
+.follow-control select{font:inherit;max-width:100%}
 .map-actions{padding:10px 20px;border-top:1px solid var(--line)}
 .map-actions button,#route-map .follow-button{min-height:44px}
 #route-map .follow-control{margin:0;padding:0 20px 10px}
 @media(max-width:735px){.map-actions,#route-map .follow-control{padding-inline:14px}}
 .follow-button{background:#f5f8f1;border:1px solid #c7d7c4;border-radius:8px;color:var(--green);font-weight:740;padding:5px 9px}
-.follow-button[aria-pressed=true]{background:#e5eed9}
-.bus-pin.nearest{background:#205740;box-shadow:0 0 0 3px #accd8a,0 2px 6px #26382075}
+.bus-pin.followed{background:#205740;box-shadow:0 0 0 3px #accd8a,0 2px 6px #26382075}
 .map{height:clamp(350px,54vh,570px);background:#edf0ed}
 .map.is-tracking{height:clamp(410px,70vh,740px)}
 .route-swatch{display:inline-block;width:19px;border-top:4px solid #167351;vertical-align:middle}
@@ -27,7 +27,7 @@
   .header{flex-wrap:wrap}
 }
 .bus-pin img{width:66%;height:66%;pointer-events:none}
-.bus-pin.nearest img{width:74%;height:74%}
+.bus-pin.followed img{width:74%;height:74%}
 .route-timeline{background:#f5faf7;border-top:1px solid #cdded6}
 .route-timeline summary{cursor:pointer;padding:12px 20px;color:#173e33;font-weight:750}
 .route-timeline summary strong{float:right;background:#d9eee4;border-radius:8px;padding:1px 9px;color:#185846}

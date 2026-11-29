@@ -49,7 +49,7 @@ let lastAutoStop = null;
 let etaRequestedAt = 0;
 let map, layers, vehicleLayer, bounds;
 const stopMarkers = new Map();
-let followEnabled = true;
+let followSelection = 'nearest';
 let locationWatch = null;
 let locatingManually = false;
 const homeScreenMode = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
@@ -396,7 +396,7 @@ function renderDetail(reframe = false) {
     control.disabled = !point(stop.StopPosition);
     if (!control.disabled) control.onclick = () => {
       chosenStop = id;
-      followEnabled = false;
+      followSelection = 'off';
       if ($('#route-map').hidden) {
         setMapVisible(true);
       } else {
@@ -494,40 +494,59 @@ function renderTimelineVehicles(vehicles) {
   });
 }
 
+function renderFollowOptions(active, plate) {
+  const picker = $('#follow-vehicle');
+  const plates = [...new Set(active.map(vehicle => vehicle.PlateNumb).filter(Boolean))].sort();
+  const options = [
+    ['nearest', '最近的車輛（自動）'],
+    ...plates.map(value => ['plate:' + value, value]),
+    ['off', '停止追蹤'],
+  ];
+  if (plate && !plates.includes(plate)) options.splice(-1, 0, [followSelection, plate + '（等待回報）']);
+  if (picker.options.length !== options.length || options.some(([value, label], i) =>
+    picker.options[i].value !== value || picker.options[i].textContent !== label)) {
+    picker.replaceChildren(...options.map(([value, label]) => {
+      const option = make('option', label);
+      option.value = value;
+      return option;
+    }));
+  }
+  if (picker.value !== followSelection) picker.value = followSelection;
+}
+
 function renderVehicles(reframe = false) {
   const active = vehicles.filter(vehicle => (vehicle.Direction === direction || (direction === 0 && vehicle.Direction === 2)) && fresh(vehicle) && point(vehicle.BusPosition));
   if (vehiclePageVisible()) renderTimelineVehicles(active);
-  if ($('#route-map').hidden) return active.length;
-  const status = $('#follow-note');
-  const button = $('#follow');
-  button.setAttribute('aria-pressed', followEnabled);
-  if (!map || !location || !followEnabled || page === 'traffic') {
-    const message = !followEnabled ? '已暫停自動追蹤。' : location && !map ? '已定位，地圖尚未載入。' : locationNote;
-    if (status.textContent !== message) status.textContent = message;
-  }
-  if (!map || ['traffic', 'nearby'].includes(page)) return active.length;
-
-  const canFollow = followEnabled && location;
-  const nearest = canFollow ? active.reduce((best, vehicle) => {
+  if ($('#route-map').hidden || ['traffic', 'nearby'].includes(page)) return active.length;
+  const plate = followSelection.startsWith('plate:') ? followSelection.slice(6) : '';
+  renderFollowOptions(active, plate);
+  const showLocation = followSelection !== 'off' && location;
+  const nearest = followSelection === 'nearest' && location && map ? active.reduce((best, vehicle) => {
     const position = point(vehicle.BusPosition);
     const distance = map.distance(location, position);
-    return !best || distance < best.distance ? {vehicle, position, distance} : best;
+    return !best || distance < best.distance ? {vehicle, distance} : best;
   }, null) : null;
+  const tracked = plate ? active.find(vehicle => vehicle.PlateNumb === plate) : nearest?.vehicle;
+  const status = $('#follow-note');
+  let message = locationNote;
+  if (followSelection === 'off') message = '已停止追蹤。';
+  else if (plate) message = tracked ? '追蹤中 · ' + plate : '等待 ' + plate + ' 回報位置。';
+  else if (nearest) {
+    const distance = nearest.distance < 1000 ? Math.round(nearest.distance) + ' 公尺' : (nearest.distance / 1000).toFixed(1) + ' 公里';
+    message = ['追蹤最近車輛', nearest.vehicle.PlateNumb, '直線距離約 ' + distance].filter(Boolean).join(' · ');
+  } else if (location) message = map ? '已定位 · 本方向暫無可追蹤車輛。' : '已定位，地圖尚未載入。';
+  if (status.textContent !== message) status.textContent = message;
+  if (!map) return active.length;
+
   const panel = $('#map');
-  if (panel.classList.contains('is-tracking') !== Boolean(nearest)) {
-    panel.classList.toggle('is-tracking', Boolean(nearest));
+  if (panel.classList.contains('is-tracking') !== Boolean(tracked)) {
+    panel.classList.toggle('is-tracking', Boolean(tracked));
     map.invalidateSize({pan: false});
   }
   vehicleLayer.clearLayers();
-  if (canFollow) {
+  if (showLocation) {
     L.circleMarker(location, {radius: 8, color: '#fff', weight: 2, fillColor: '#2563eb', fillOpacity: 1})
       .addTo(vehicleLayer).bindTooltip('你的位置');
-    const distance = nearest && (nearest.distance < 1000
-      ? Math.round(nearest.distance) + ' 公尺' : (nearest.distance / 1000).toFixed(1) + ' 公里');
-    const plate = nearest?.vehicle.PlateNumb;
-    const message = nearest ? '追蹤中 · ' + (plate ? plate + ' · ' : '') + '直線距離約 ' + distance
-      : '已定位 · 本方向暫無可追蹤車輛。';
-    if (status.textContent !== message) status.textContent = message;
   }
   const allBounds = L.latLngBounds([]);
   if (bounds?.isValid()) allBounds.extend(bounds);
@@ -536,18 +555,29 @@ function renderVehicles(reframe = false) {
     const gpsTime = timeLabel(vehicle.GPSTime || vehicle.UpdateTime);
     const receivedAt = timeLabel(vehicle.ReceivedAt);
     const timestamp = gpsTime ? 'GPS ' + gpsTime : receivedAt ? '資料取得於 ' + receivedAt : '';
-    const following = nearest?.vehicle === vehicle;
+    const following = tracked === vehicle;
     const size = following ? 42 : 32;
     allBounds.extend(position);
+    const popup = make('div', [selected.code, vehicle.PlateNumb, timestamp].filter(Boolean).join(' · '));
+    if (vehicle.PlateNumb && vehicle.PlateNumb !== plate) {
+      const track = make('button', '追蹤這輛車', 'text-button');
+      track.type = 'button';
+      track.onclick = () => {
+        followSelection = 'plate:' + vehicle.PlateNumb;
+        syncTracking();
+        $('#follow-vehicle').focus({preventScroll: true});
+      };
+      popup.append(make('br'), track);
+    }
     L.marker(position, {
-      title: (following ? '最近車輛 ' : '車輛 ') + (vehicle.PlateNumb || selected.code),
+      title: (following ? '追蹤中 ' : '車輛 ') + (vehicle.PlateNumb || selected.code),
       zIndexOffset: following ? 1000 : 0,
-      icon: L.divIcon({html: busIcon, className: 'bus-pin' + (following ? ' nearest' : ''), iconSize: [size, size], iconAnchor: [size / 2, size / 2]}),
-    }).addTo(vehicleLayer).bindPopup(make('div', [selected.code, vehicle.PlateNumb, timestamp].filter(Boolean).join(' · ')));
+      icon: L.divIcon({html: busIcon, className: 'bus-pin' + (following ? ' followed' : ''), iconSize: [size, size], iconAnchor: [size / 2, size / 2]}),
+    }).addTo(vehicleLayer).bindPopup(popup);
   }
-  if (nearest) {
-    map.setView(nearest.position, Math.max(16, map.getZoom()), {animate: false});
-  } else if (reframe) {
+  if (tracked) {
+    map.setView(point(tracked.BusPosition), Math.max(16, map.getZoom()), {animate: false});
+  } else if (reframe && !plate) {
     if (allBounds.isValid()) map.fitBounds(allBounds, {padding: [24, 24], maxZoom: 15});
     else fitMap(true);
   }
@@ -559,7 +589,8 @@ function vehiclePageVisible() {
 }
 
 function trackingVisible() {
-  return followEnabled && vehiclePageVisible() && !$('#route-map').hidden;
+  return followSelection !== 'off' && (followSelection === 'nearest' || location !== null) &&
+    vehiclePageVisible() && !$('#route-map').hidden;
 }
 
 function liveRateLimited(fixes) {
@@ -606,7 +637,7 @@ function getDevicePosition() {
 async function locateMe() {
   const control = $('#locate-me');
   if (locatingManually || !vehiclePageVisible() || $('#route-map').hidden) return;
-  followEnabled = true;
+  if (followSelection === 'off') followSelection = 'nearest';
   if (!navigator.geolocation) {
     syncTracking();
     return;
@@ -648,7 +679,10 @@ function syncTracking() {
     if (page !== 'traffic') renderVehicles();
     return;
   }
-  if (locationWatch !== null || locatingManually) return;
+  if (locationWatch !== null || locatingManually) {
+    renderVehicles();
+    return;
+  }
   if (homeScreenMode && !locationGrantedInSession) {
     locationNote = '點「定位我」開始定位。';
     renderVehicles();
@@ -687,6 +721,7 @@ function syncTracking() {
 
 function select(route, {scroll = false, autoUpdate = true, initialDirection = 0, initialStop = null} = {}) {
   clearTimeout(refreshTimer);
+  if (route?.key !== selected?.key && followSelection.startsWith('plate:')) followSelection = 'nearest';
   selected = route;
   $('.detail').hidden = !route;
   $('.workspace').classList.toggle('has-route', Boolean(route));
@@ -997,11 +1032,15 @@ $$('.filters button').forEach(button => button.onclick = () => {
   renderList();
 });
 $$('.directions button').forEach(button => button.onclick = () => {
-  direction = Number(button.dataset.direction);
+  const nextDirection = Number(button.dataset.direction);
+  const resetFollow = direction !== nextDirection && followSelection.startsWith('plate:');
+  if (resetFollow) followSelection = 'nearest';
+  direction = nextDirection;
   chosenStop = null;
   lastAutoStop = null;
   $('#stops-list').scrollTop = 0;
   updateLiveNote(renderDetail(true));
+  if (resetFollow) syncTracking();
 });
 $('.route-timeline').addEventListener('toggle', () => {
   if ($('.route-timeline').open && vehiclePageVisible()) renderDetail();
@@ -1033,8 +1072,8 @@ $('#toggle-map').onclick = () => {
   if (opening && matchMedia('(max-width: 735px)').matches) $('#toggle-map').scrollIntoView({block: 'start'});
 };
 $('#locate-me').onclick = locateMe;
-$('#follow').onclick = () => {
-  followEnabled = !followEnabled;
+$('#follow-vehicle').onchange = event => {
+  followSelection = event.currentTarget.value;
   syncTracking();
 };
 document.addEventListener('visibilitychange', () => {
@@ -1044,7 +1083,7 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden && page === 'nearby' && nearbyStation) showNearbyArrivals(nearbyStation, true);
 });
 $('#fit').onclick = () => {
-  followEnabled = false;
+  followSelection = 'off';
   syncTracking();
   renderDetail(true);
 };
