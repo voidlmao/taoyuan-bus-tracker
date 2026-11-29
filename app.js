@@ -189,8 +189,25 @@ function initMap() {
 
 async function loadBasemap(leafletMap) {
   const warning = $('#basemap-error');
+  let vector;
+  let readyTimer;
+  let fallback;
+  const showFallback = () => {
+    clearTimeout(readyTimer);
+    if (fallback) return;
+    if (vector && leafletMap.hasLayer(vector)) {
+      try { leafletMap.removeLayer(vector); } catch { /* Keep partially initialized WebGL below the raster tiles. */ }
+    }
+    fallback = L.tileLayer('https://services.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', {
+      maxNativeZoom: 16,
+      maxZoom: 19,
+      attribution: 'Tiles © <a href="https://www.arcgis.com/home/item.html?id=291da5eab3a0412593b66d384379f89f">Esri</a> · HERE, Garmin, FAO, NOAA, USGS, © OpenStreetMap contributors',
+    }).on('tileload', () => { warning.hidden = true; })
+      .on('tileerror', () => { if (!leafletMap.getContainer().querySelector('.leaflet-tile-loaded')) warning.hidden = false; })
+      .addTo(leafletMap);
+  };
   if (!L.maplibreGL) {
-    warning.hidden = false;
+    showFallback();
     return;
   }
   try {
@@ -198,17 +215,20 @@ async function loadBasemap(leafletMap) {
     if (!response.ok) throw new Error('Basemap style unavailable');
     const style = await response.json();
     style.layers = style.layers.filter(layer => layer.type !== 'symbol');
-    const basemap = L.maplibreGL({
+    leafletMap.createPane('vector-basemap').style.zIndex = '190';
+    vector = L.maplibreGL({
       style,
+      pane: 'vector-basemap',
       interactive: false,
       attribution: '<a href="https://openfreemap.org/">OpenFreeMap</a> · © <a href="https://openmaptiles.org/">OpenMapTiles</a> · © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-    }).addTo(leafletMap);
-    basemap.getMaplibreMap().on('error', () => { warning.hidden = false; });
-    basemap.getMaplibreMap().on('idle', () => {
-      if (basemap.getMaplibreMap().areTilesLoaded()) warning.hidden = true;
     });
+    vector.addTo(leafletMap);
+    const renderer = vector.getMaplibreMap();
+    renderer.once('load', () => clearTimeout(readyTimer));
+    renderer.on('error', showFallback);
+    readyTimer = setTimeout(showFallback, 6000);
   } catch {
-    warning.hidden = false;
+    showFallback();
   }
 }
 

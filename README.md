@@ -12,7 +12,7 @@
 - [交通部 TDX 路況資訊 v2](https://tdx.transportdata.tw/api-service/swagger/basic/7f07d940-91a4-495d-9465-1c9df89d709c) 提供桃園市路段名稱、車速、壅塞等級及回報時間。未取到路名的資料以路段編號顯示。
 - 資料無法載入或訪客額度用完時，介面提供官方查詢入口。車輛圖示只使用近五分鐘的定位回報。
 - 市區備用目錄記錄 2026-11-28 查閱的 [YUCTS Transit 桃園市公車目錄](https://transit.yucts.com/tw/bus?area=Taoyuan) 所載路線編號、首末站和業者，實際營運以[桃園市公車動態系統](https://tao.ibus.lhy.com.tw/ibusWeb/v0/)為準。備用目錄本身不包含即時資料。
-- 路線圖顯示 TDX 提供的路線線型，缺少線型時以站牌間的示意虛線呈現。附近站牌在瀏覽器內使用定位排序，並用站牌代碼查詢即時到站。底圖使用 [OpenFreeMap](https://openfreemap.org/) 的無標籤向量圖層。
+- 路線圖顯示 TDX 提供的路線線型，缺少線型時以站牌間的示意虛線呈現。附近站牌在瀏覽器內使用定位排序，並用站牌代碼查詢即時到站。底圖使用 [OpenFreeMap](https://openfreemap.org/) 的無標籤向量圖層。向量底圖無法載入時，會切換至 Esri 的公開淺灰圖層。
 - [Leaflet](https://leafletjs.com/) 與 [OpenStreetMap](https://www.openstreetmap.org/copyright) 提供地圖。
 
 ## 接入自己的 TDX API
