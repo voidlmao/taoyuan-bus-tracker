@@ -49,6 +49,8 @@ let map, layers, vehicleLayer, bounds;
 let followEnabled = true;
 let locationWatch = null;
 let locatingManually = false;
+const homeScreenMode = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+let locationGrantedInSession = false;
 let locationVersion = 0;
 let location = null;
 let locationNote = '等待定位授權…';
@@ -188,7 +190,10 @@ function setPage(value) {
   $('#subtitle').textContent = nearby ? '看看附近哪一站有車快到了。' : traffic ? '查看桃園道路車速與公車營運異動。' : '查路線、看車到哪了，收藏每天搭的那一班。';
   $('#list-title').textContent = page === 'favorites' ? '我的最愛' : '找路線';
   if (traffic && !trafficLoaded && !$('#traffic-refresh').disabled) refreshTraffic();
-  if (nearby && !nearbyLoaded) refreshNearby();
+  if (nearby && !nearbyLoaded) {
+    if (!homeScreenMode || locationGrantedInSession) refreshNearby();
+    else if (!$('#nearby-note').textContent) $('#nearby-note').textContent = '點「使用我的位置」開始定位，或直接搜尋站名。';
+  }
   else if (nearby && nearbyStation) showNearbyArrivals(nearbyStation);
   else clearTimeout(nearbyRefreshTimer);
   if (!traffic && !nearby) select(null, {autoUpdate: false});
@@ -527,15 +532,22 @@ function stopLocationWatch() {
 }
 
 function locationError(error) {
-  if (error?.code === 1) return '定位權限未開啟。請在 iPhone「設定 → 隱私權與安全性 → 定位服務」檢查權限，再試一次。';
+  if (error?.code === 1) return homeScreenMode
+    ? '主畫面版這次未獲准定位。即使 iPhone 已開啟定位服務，這次請求仍可能被拒絕。若重試沒有出現詢問，請用 Safari 開啟同一網址試一次。'
+    : '瀏覽器拒絕了這次定位請求。請在網站設定的「位置」選擇「詢問」或「允許」，再試一次。';
   if (error?.code === 3) return '定位逾時。請再點一次定位。';
   return '暫時無法取得位置，請再試一次。';
 }
 
 function getDevicePosition() {
   return new Promise((resolve, reject) => {
-    navigator.geolocation.getCurrentPosition(({coords}) => resolve([coords.latitude, coords.longitude]), reject,
-      {enableHighAccuracy: false, timeout: 15000, maximumAge: 30000});
+    navigator.geolocation.getCurrentPosition(({coords}) => {
+      locationGrantedInSession = true;
+      resolve([coords.latitude, coords.longitude]);
+    }, error => {
+      if (error.code === 1) locationGrantedInSession = false;
+      reject(error);
+    }, {enableHighAccuracy: false, timeout: 15000, maximumAge: 30000});
   });
 }
 
@@ -585,6 +597,11 @@ function syncTracking() {
     return;
   }
   if (locationWatch !== null || locatingManually) return;
+  if (homeScreenMode && !locationGrantedInSession) {
+    locationNote = '點「定位我」開始定位。';
+    renderVehicles();
+    return;
+  }
   if (!navigator.geolocation) {
     locationNote = '這個瀏覽器無法使用定位。';
     renderVehicles();
@@ -595,6 +612,7 @@ function syncTracking() {
   try {
     locationWatch = navigator.geolocation.watchPosition(({coords}) => {
       if (!trackingVisible() || version !== locationVersion) return;
+      locationGrantedInSession = true;
       const firstFix = !location;
       location = [coords.latitude, coords.longitude];
       updateLiveNote(renderVehicles());
@@ -602,6 +620,7 @@ function syncTracking() {
     }, error => {
       if (!trackingVisible() || version !== locationVersion) return;
       if (error.code === 1) {
+        locationGrantedInSession = false;
         stopLocationWatch();
         location = null;
       }
@@ -980,7 +999,7 @@ $('#nearby-refresh').onclick = () => {
   $('#station-search').value = '';
   refreshNearby();
 };
-$('#nearby-radius').onchange = () => { if (!nearbyQuery) refreshNearby(); };
+$('#nearby-radius').onchange = () => { if (!nearbyQuery && (!homeScreenMode || locationGrantedInSession)) refreshNearby(); };
 $('#station-search-form').onsubmit = event => {
   event.preventDefault();
   const search = $('#station-search').value.trim();
