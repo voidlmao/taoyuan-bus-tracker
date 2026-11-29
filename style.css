@@ -65,8 +65,8 @@
 .station-search{flex-wrap:nowrap;border:1px solid var(--line);border-radius:11px;padding:4px 10px;background:#fff}
 .station-search input{width:100%;min-width:0;flex:1;border:0;padding:8px 0;background:none;font-size:16px}
 .station-search button{min-height:42px;white-space:nowrap}
-#nearby-stations{overflow-x:auto;flex-wrap:nowrap;padding-bottom:5px;margin-top:12px;scroll-snap-type:x proximity}
-#nearby-stations .station-choice{flex:0 0 auto;scroll-snap-align:start;border:1px solid var(--line);min-height:44px}
+#nearby-stations{margin-top:12px}
+#nearby-stations .station-choice{min-width:0;max-width:100%;min-height:44px;overflow-wrap:anywhere;border:1px solid var(--line)}
 #nearby-stations .station-choice[aria-pressed=true]{background:var(--navy);color:white;border-color:var(--navy)}
 .next-arrival{display:grid;gap:2px;margin:10px 0;border-radius:11px;padding:12px 15px;border-left:4px solid #f99355;background:var(--deep);color:white}
 .next-arrival span{font-size:12px;color:#ffd1b1}
