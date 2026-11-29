@@ -10,7 +10,10 @@
   <link rel="stylesheet" href="./style.css?v=5">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
   <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
-  <script type="module" src="./app.js?v=8"></script>
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+  <script defer src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <script defer src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.0.22/leaflet-maplibre-gl.js"></script>
+  <script type="module" src="./app.js?v=9"></script>
 </head>
 <body>
   <header class="top"><div class="wrap header">
@@ -60,7 +63,7 @@
           </div>
         </div>
         <div id="map" class="map" role="region" aria-label="路線與車輛地圖"><div class="map-fallback">地圖載入中…</div></div>
-        <div class="map-caption"><span id="route-line-key" hidden><i class="route-swatch"></i> <span id="route-line-label"></span></span><span><i class="dot route-dot"></i> 站牌</span><span><i class="dot vehicle-dot"></i> 公車位置</span><button id="fit" class="text-button" type="button">查看全線</button></div>
+        <div class="map-caption"><span id="basemap-error" hidden>底圖暫時無法顯示</span><span id="route-line-key" hidden><i class="route-swatch"></i> <span id="route-line-label"></span></span><span><i class="dot route-dot"></i> 站牌</span><span><i class="dot vehicle-dot"></i> 公車位置</span><button id="fit" class="text-button" type="button">查看全線</button></div>
         <section class="stops"><h3>停靠站與預估到站</h3><ol id="stops-list"></ol><p id="stops-empty" class="note"></p><a id="official" target="_blank" rel="noopener">前往官方公車動態 ↗</a></section>
       </article>
     </section>

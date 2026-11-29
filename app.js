@@ -181,13 +181,35 @@ function setPage(value) {
 function initMap() {
   if (map || !window.L) return;
   $('#map').replaceChildren();
-  map = L.map('map', {scrollWheelZoom: false}).setView(taoyuanCenter, 12);
-  L.tileLayer('https://basemaps.cartocdn.com/light_nolabels/{z}/{x}/{y}.png', {
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &middot; &copy; <a href="https://carto.com/attribution/">CARTO</a>',
-    maxZoom: 19,
-  }).addTo(map);
+  map = L.map('map', {scrollWheelZoom: false, maxZoom: 19}).setView(taoyuanCenter, 12);
+  loadBasemap(map);
   layers = L.layerGroup().addTo(map);
   vehicleLayer = L.layerGroup().addTo(map);
+}
+
+async function loadBasemap(leafletMap) {
+  const warning = $('#basemap-error');
+  if (!L.maplibreGL) {
+    warning.hidden = false;
+    return;
+  }
+  try {
+    const response = await fetch('https://tiles.openfreemap.org/styles/positron', {signal: AbortSignal.timeout(8000)});
+    if (!response.ok) throw new Error('Basemap style unavailable');
+    const style = await response.json();
+    style.layers = style.layers.filter(layer => layer.type !== 'symbol');
+    const basemap = L.maplibreGL({
+      style,
+      interactive: false,
+      attribution: '<a href="https://openfreemap.org/">OpenFreeMap</a> · © <a href="https://openmaptiles.org/">OpenMapTiles</a> · © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+    }).addTo(leafletMap);
+    basemap.getMaplibreMap().on('error', () => { warning.hidden = false; });
+    basemap.getMaplibreMap().on('idle', () => {
+      if (basemap.getMaplibreMap().areTilesLoaded()) warning.hidden = true;
+    });
+  } catch {
+    warning.hidden = false;
+  }
 }
 
 function fitMap(reset = false) {
