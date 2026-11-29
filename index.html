@@ -90,7 +90,11 @@
         <div class="station-actions">
           <button id="nearby-refresh" class="primary" type="button">使用我的位置</button>
           <label for="nearby-radius">搜尋範圍</label>
-          <select id="nearby-radius"><option value="500">500 公尺</option><option value="1000" selected>1 公里</option><option value="3000">3 公里</option></select>
+          <select id="nearby-radius">
+            <option value="100">100 公尺</option>
+            <option value="300" selected>300 公尺</option>
+            <option value="500">500 公尺</option>
+          </select>
         </div>
         <form id="station-search-form" class="station-search" role="search">
           <label class="sr" for="station-search">站牌名稱</label>
