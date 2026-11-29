@@ -22,3 +22,5 @@
   .map.is-tracking{height:clamp(375px,68svh,640px)}
   .header{flex-wrap:wrap}
 }
+.bus-pin img{width:66%;height:66%;pointer-events:none}
+.bus-pin.nearest img{width:74%;height:74%}

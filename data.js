@@ -151,7 +151,13 @@ export function distanceMeters(a, b) {
 const stationCache = new Map();
 export async function loadStations(type) {
   if (!stationCache.has(type)) {
+    const platforms = () => bus('Stop', type, {'$select': 'StopUID,StopName,StopPosition'}).then(rows =>
+      rows.map(stop => ({StationName: stop.StopName, StationPosition: stop.StopPosition, Stops: [stop]})));
     stationCache.set(type, bus('Station', type, {'$select': 'StationUID,StationName,StationPosition,Stops'})
+      .then(rows => rows.length ? rows : platforms(), error => {
+        if ([400, 404, 405, 501].includes(error.status)) return platforms();
+        throw error;
+      })
       .catch(error => { stationCache.delete(type); throw error; }));
   }
   return stationCache.get(type);

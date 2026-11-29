@@ -33,13 +33,15 @@ async function accessToken(env) {
 }
 
 function allowedBusPath(path, params) {
-  const match = /^\/bus\/(Route|Shape|Station|StopOfRoute|RealTimeByFrequency|EstimatedTimeOfArrival)\/(City\/Taoyuan|InterCity)$/.exec(path);
+  const match = /^\/bus\/(Route|Shape|Station|Stop|StopOfRoute|RealTimeByFrequency|EstimatedTimeOfArrival)\/(City\/Taoyuan|InterCity)$/.exec(path);
   if (!match) return null;
   const options = new URLSearchParams({'$format': 'JSON'});
   if (match[1] === 'Route') {
     options.set('$select', 'RouteUID,RouteName,DepartureStopNameZh,DestinationStopNameZh,Operators');
   } else if (match[1] === 'Station') {
     options.set('$select', 'StationUID,StationName,StationPosition,Stops');
+  } else if (match[1] === 'Stop') {
+    options.set('$select', 'StopUID,StopName,StopPosition');
   } else {
     const filter = params.get('$filter') || '';
     const byStop = match[1] === 'EstimatedTimeOfArrival' && /^(?:StopUID eq '[\w-]{1,40}')(?: or StopUID eq '[\w-]{1,40}'){0,29}$/.test(filter);
@@ -64,7 +66,7 @@ export default {
       const options = {signal: AbortSignal.timeout(9000), headers: {Authorization: 'Bearer ' + bearer, Accept: 'application/json'}};
       const upstream = await fetch(bus ? bus.url : road + roadPath + '?%24format=JSON', options);
       headers['Content-Type'] = upstream.headers.get('Content-Type') || 'application/octet-stream';
-      headers['Cache-Control'] = upstream.ok ? 'public, max-age=' + (['Route', 'Shape', 'Station'].includes(bus?.kind) || roadPath?.startsWith('Section/') ? 3600 : bus?.kind === 'StopOfRoute' ? 600 : 20) : 'no-store';
+      headers['Cache-Control'] = upstream.ok ? 'public, max-age=' + (['Route', 'Shape', 'Station', 'Stop'].includes(bus?.kind) || roadPath?.startsWith('Section/') ? 3600 : bus?.kind === 'StopOfRoute' ? 600 : 20) : 'no-store';
       return new Response(upstream.body, {status: upstream.status, headers});
     } catch {
       return new Response('Upstream unavailable', {status: 502, headers});

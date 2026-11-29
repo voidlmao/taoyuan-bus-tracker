@@ -1,5 +1,5 @@
 import {citySnapshot} from './city-routes.js?v=1';
-import {sources, defaults, names, normalize, textName, loadCatalog, loadStops, loadLive, loadVehicles, point, timeLabel, etaLabel, loadTraffic, loadShapes, shapeLines, distanceMeters, loadStations, loadStationArrivals} from './data.js?v=4';
+import {sources, defaults, names, normalize, textName, loadCatalog, loadStops, loadLive, loadVehicles, point, timeLabel, etaLabel, loadTraffic, loadShapes, shapeLines, distanceMeters, loadStations, loadStationArrivals} from './data.js?v=5';
 
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
@@ -50,6 +50,7 @@ let trafficRows = [];
 let trafficLoaded = false;
 
 const taoyuanCenter = [24.99, 121.275];
+const busIcon = '<img src="./bus.svg" alt="">';
 
 function readCatalogCache() {
   try {
@@ -333,7 +334,7 @@ function renderVehicles(reframe = false) {
     L.marker(position, {
       title: (following ? '最近車輛 ' : '車輛 ') + (vehicle.PlateNumb || selected.code),
       zIndexOffset: following ? 1000 : 0,
-      icon: L.divIcon({html: '▰', className: 'bus-pin' + (following ? ' nearest' : ''), iconSize: [size, size], iconAnchor: [size / 2, size / 2]}),
+      icon: L.divIcon({html: busIcon, className: 'bus-pin' + (following ? ' nearest' : ''), iconSize: [size, size], iconAnchor: [size / 2, size / 2]}),
     }).addTo(vehicleLayer).bindPopup(make('div', [selected.code, vehicle.PlateNumb, time && 'GPS ' + time].filter(Boolean).join(' · ')));
   }
   if (nearest) {
@@ -495,7 +496,7 @@ async function refreshCatalog(retry = false) {
       catalog = catalogRoutes();
       selected = catalog.find(route => route.key === selected.key) ?? selected;
       favorites = favorites.map(saved => catalog.find(route => route.key === saved.key) ?? saved);
-      if (page !== 'traffic') renderDetail();
+      if (vehiclePageVisible()) renderDetail();
     } catch {
       catalogFailures.add(type);
     }
@@ -693,7 +694,7 @@ refreshCatalog();
 syncTracking();
 window.addEventListener('load', () => {
   if (window.L) {
-    if (page !== 'traffic') renderDetail(true);
+    if (vehiclePageVisible()) renderDetail(true);
   } else {
     $('#map .map-fallback').textContent = '地圖未載入。你仍可查看下方的停靠站與預估到站。';
   }
